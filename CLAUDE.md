@@ -470,7 +470,15 @@ same build** (`nasser.user.968283`, Test High School, nothing allocated):
 Contact your school admin"), and `/api/licenses/me` reads
 `licenceAllocated: false, available: 0` while the school still has 45 paid
 licences -- the student sees their own availability, not the school's.
-**Not seen live:** the in-progress banner after a revoke; the Arabic screen.
+**BOTH SEEN LIVE, 2026-12-08:** the Arabic no-licence screen (build
+`78283ab`, no Latin text, Arabic footer); and the REVOKE MID-ASSESSMENT
+(build `306d504`): the school allocated Nasser User (free 43), he started
+(row at step 4, licence still held), the school revoked, and on his next
+visit `/assessment` showed `banner-no-licence` above "Continue from step 4"
+/ "Start over"; Continue opened the quiz at step 4 of 7 with the banner
+still there. Allocate, start and revoke were sent through the API from the
+signed-in pages, not clicked; the student's screens were read as rendered.
+**Not seen live:** the report actually refused (403) at the end.
 
 **Two ledgers, one for each direction.** `license_grants` records every change
 to a school's entitlement — a Stripe purchase, a superadmin comp, a correction
