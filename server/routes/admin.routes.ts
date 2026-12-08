@@ -807,13 +807,10 @@ export function registerAdminRoutes(app: Express) {
         canonicalDateOfBirth = dobResult.value;
       }
 
-      // Check available capacity
-      const capacity = await storage.getOrganizationAvailableCapacity(organizationId);
-      if (!capacity.isUnlimited && capacity.totalAvailable < 1) {
-        return res.status(400).json({ 
-          message: "No available capacity. All licenses and reward credits have been used." 
-        });
-      }
+      // NO CAPACITY REFUSAL HERE ANY MORE (owner, 2026-12-08): a student is
+      // added whether or not a licence is free, and starts unallocated unless
+      // `allocateLicence` asks for one below. A licence is allocated, not
+      // spent, by adding a student.
 
       const result = await storage.createUserWithCredentials({
         username,
@@ -834,10 +831,17 @@ export function registerAdminRoutes(app: Express) {
       // no second statement to run here, and that is the point: consumption used
       // to happen after that transaction had committed, so a failure between the
       // two left a student enrolled against no licence.
+      let licenceAllocated = false;
+      if (req.body?.allocateLicence === true) {
+        const a = await storage.allocateLicences(organizationId, [result.member.id]);
+        licenceAllocated = a.ok && a.allocated.length === 1;
+      }
+
       res.status(201).json({
         ...result,
         user: toPublicUser(result.user), // result.password stays: admin must hand it to the student
         licenseType: result.licenseSource, // 'reward' or 'paid'
+        licenceAllocated,
       });
     } catch (error: any) {
       console.error("Error creating organization member:", error);
@@ -954,13 +958,9 @@ export function registerAdminRoutes(app: Express) {
         return res.status(404).json({ message: "School not found" });
       }
 
-      // Check total available capacity (reward credits + paid licenses)
-      const capacity = await storage.getOrganizationAvailableCapacity(organizationId);
-      if (!capacity.isUnlimited && members.length > capacity.totalAvailable) {
-        return res.status(400).json({ 
-          message: `Insufficient capacity: attempting to add ${members.length} students but only ${capacity.totalAvailable} available (${capacity.availableRewardCredits} reward credits + ${capacity.availablePaidLicenses} paid licenses)` 
-        });
-      }
+      // Students are added whether or not licences are free (owner,
+      // 2026-12-08); `allocateLicences` below allocates to the whole upload or
+      // to nobody.
 
       const results = {
         success: 0,
@@ -970,6 +970,7 @@ export function registerAdminRoutes(app: Express) {
         errors: [] as any[],
         credentials: [] as any[],
       };
+      const createdMemberIds: string[] = [];
 
       for (const memberData of members) {
         try {
@@ -1016,6 +1017,7 @@ export function registerAdminRoutes(app: Express) {
           }
 
           results.success++;
+          createdMemberIds.push(result.member.id);
           results.credentials.push({
             username: result.user.username,
             password: result.password,
@@ -1031,7 +1033,17 @@ export function registerAdminRoutes(app: Express) {
         }
       }
 
-      res.json(results);
+      // ALL OR NOTHING: if there are not enough free licences for every
+      // student just added, none is allocated and the caller is told why.
+      let allocation: any = null;
+      if (req.body?.allocateLicences === true && createdMemberIds.length) {
+        const a = await storage.allocateLicences(organizationId, createdMemberIds);
+        allocation = a.ok
+          ? { ok: true, allocated: a.allocated.length }
+          : { ok: false, code: a.code, free: a.free, requested: a.requested };
+      }
+
+      res.json({ ...results, allocation });
     } catch (error) {
       console.error("Error bulk creating members:", error);
       res.status(500).json({ message: "Failed to bulk create members" });
@@ -1081,7 +1093,16 @@ export function registerAdminRoutes(app: Express) {
         return res.status(400).json({ message: "allowed must be true or false.", code: "INVALID_ALLOWED" });
       }
 
-      await storage.setMemberRepeatAllowed(member.id, req.body.allowed);
+      // Allowing a repeat allocates the licence for it; withdrawing it gives
+      // the licence back (owner, 2026-12-08).
+      const outcome = await storage.setRepeatAllowedWithAllocation(member.id, req.body.allowed);
+      if (!outcome.ok) {
+        return res.status(409).json({
+          message: "No licence is free to allocate for this repeat. Buy more or revoke one first.",
+          code: outcome.code,
+          free: outcome.free,
+        });
+      }
       logger.security("School changed a student's repeat permission", {
         organizationId: req.params.id, memberId: member.id, allowed: req.body.allowed, byUserId: userId,
       });
@@ -1089,6 +1110,65 @@ export function registerAdminRoutes(app: Express) {
     } catch (error) {
       console.error("Error setting repeat permission:", error);
       res.status(500).json({ message: "Failed to update repeat permission" });
+    }
+  });
+
+  /**
+   * ALLOCATE OR REVOKE LICENCES FOR STUDENTS (owner, 2026-12-08).
+   *
+   * `{ memberIds: string[], action: "allocate" | "revoke" }`. The school's own
+   * admin or a superadmin, the same two guards as the repeat route. Allocation
+   * is all or nothing (409 NOT_ENOUGH_LICENCES with both figures); members who
+   * are not students of this school are skipped, never acted on.
+   */
+  app.post("/api/admin/organizations/:id/members/licences", isAuthenticated, async (req, res) => {
+    try {
+      const userId = (req.user as any).userId;
+      const user = await storage.getUser(userId);
+      if (!user) return res.status(403).json({ message: "Forbidden" });
+
+      const superadminEmails = getSuperadminEmails();
+      const isSuperadmin =
+        (user.email && superadminEmails.includes(user.email.toLowerCase())) ||
+        user.role === "superadmin";
+      const isOrgAdminForThisOrg = user.accountType === "org_admin";
+      if (isOrgAdminForThisOrg) {
+        const userOrg = await storage.getOrganizationByAdminUserId(userId);
+        if (!userOrg || userOrg.id !== req.params.id) {
+          return res.status(403).json({ message: "Forbidden: Can only access your own school" });
+        }
+      }
+      if (!isSuperadmin && !isOrgAdminForThisOrg) {
+        return res.status(403).json({ message: "Forbidden: Admin access required" });
+      }
+
+      const { memberIds, action } = req.body ?? {};
+      if (!Array.isArray(memberIds) || memberIds.length === 0 || memberIds.length > 2000
+          || !memberIds.every((m: unknown) => typeof m === "string")) {
+        return res.status(400).json({ message: "memberIds must be a list of students.", code: "INVALID_MEMBER_IDS" });
+      }
+      if (action !== "allocate" && action !== "revoke") {
+        return res.status(400).json({ message: "action must be allocate or revoke.", code: "INVALID_ACTION" });
+      }
+
+      if (action === "revoke") {
+        const r = await storage.revokeLicences(req.params.id, memberIds);
+        logger.security("School revoked licences", { organizationId: req.params.id, count: r.revoked.length, byUserId: userId });
+        return res.json({ revoked: r.revoked.length, memberIds: r.revoked });
+      }
+
+      const a = await storage.allocateLicences(req.params.id, memberIds);
+      if (!a.ok) {
+        return res.status(409).json({
+          message: `Not enough free licences: ${a.free} free, ${a.requested} needed. Nothing was allocated.`,
+          code: a.code, free: a.free, requested: a.requested,
+        });
+      }
+      logger.security("School allocated licences", { organizationId: req.params.id, count: a.allocated.length, byUserId: userId });
+      res.json({ allocated: a.allocated.length, memberIds: a.allocated, skipped: a.skipped, free: a.free });
+    } catch (error) {
+      console.error("Error allocating licences:", error);
+      res.status(500).json({ message: "Failed to update licences" });
     }
   });
 

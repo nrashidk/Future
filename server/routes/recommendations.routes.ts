@@ -1,5 +1,5 @@
 import type { Express } from "express";
-import { storage } from "../storage";
+import { storage, LicenceNotAllocatedError } from "../storage";
 import { staffMayReadAssessment } from "../utils/staffReportAccess";
 import { generateRecommendations } from "../services/matching";
 import { syncWEFSkillsProfile } from "../services/wefOrchestrator";
@@ -160,6 +160,27 @@ export function registerRecommendationsRoutes(app: Express) {
         });
       }
 
+      /**
+       * NO LICENCE ALLOCATED, NO REPORT (owner, 2026-12-08). Asked here,
+       * before any scoring, so the student is told at once; consumeLicense
+       * asks again inside the transaction, which is the control. A report
+       * already charged regenerates freely. Nothing is written: the answers
+       * stay, and the report can be generated once the school allocates.
+       */
+      if (assessment.userId) {
+        const member = await storage.getOrganizationMemberByUserId(assessment.userId);
+        if (member?.role === 'student' && !member.licenceAllocatedAt) {
+          const org = await storage.getOrganizationById(member.organizationId);
+          const charged = await storage.isAssessmentCharged(req.params.assessmentId);
+          if (!org?.isUnlimitedLicenses && !charged) {
+            return res.status(403).json({
+              message: "No licence is allocated to you. Your answers are saved. Contact your school admin to allocate a licence, then come back for your report.",
+              code: "NO_LICENCE_ALLOCATED",
+            });
+          }
+        }
+      }
+
       // Sync WEF Skills Profile for premium assessments (non-blocking)
       if (isPremium) {
         try {
@@ -288,6 +309,12 @@ export function registerRecommendationsRoutes(app: Express) {
         recommendations: careerMatches.map(toClientCareerMatch) // Return new format for immediate use
       });
     } catch (error) {
+      if (error instanceof LicenceNotAllocatedError) {
+        return res.status(403).json({
+          message: "No licence is allocated to you. Your answers are saved. Contact your school admin to allocate a licence, then come back for your report.",
+          code: "NO_LICENCE_ALLOCATED",
+        });
+      }
       console.error("Error generating recommendations:", error);
       res.status(500).json({ message: "Failed to generate recommendations" });
     }

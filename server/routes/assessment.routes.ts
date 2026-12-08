@@ -476,13 +476,6 @@ export function registerAssessmentRoutes(app: Express) {
            * now, so its absence means "not a school student" rather than "a
            * school student we failed to look up".
            */
-          const capacity = await storage.getLicenseCapacityForStudent(userId);
-          if (capacity && !capacity.isUnlimited && capacity.totalAvailable <= 0) {
-            return res.status(403).json({
-              message: "Your school has no assessment licences left. Please ask your school to allocate one.",
-              code: "NO_LICENCES_AVAILABLE",
-            });
-          }
 
           /**
            * REPEATING A GRADE IS THE SCHOOL'S DECISION (owner, 2026-11-12).
@@ -508,6 +501,24 @@ export function registerAssessmentRoutes(app: Express) {
           // Spent only by an actual repeat: a permission granted early is not
           // used up by the student's first assessment.
           repeatPermissionToSpend = isRepeat ? orgMember.id : null;
+
+          /**
+           * A LICENCE MUST BE ALLOCATED TO THIS STUDENT (owner, 2026-12-08).
+           * The school allocates; the licence is used when the report is
+           * generated. After the repeat check, whose answer is more specific.
+           * A student who already has an unfinished assessment may start over
+           * without one (their school may have revoked it mid-way): starting
+           * costs nothing, and the report is refused until one is allocated.
+           */
+          if (!orgMember.licenceAllocatedAt) {
+            const schoolRow = await storage.getOrganizationById(orgMember.organizationId);
+            if (!schoolRow?.isUnlimitedLicenses && !(await storage.hasUnfinishedAssessment(userId))) {
+              return res.status(403).json({
+                message: "No licence is allocated to you yet. Contact your school admin to allocate one.",
+                code: "NO_LICENCE_ALLOCATED",
+              });
+            }
+          }
 
           // ALL FIVE SCHOOL-OWNED FIELDS, not just curriculum. This inherited
           // curriculum alone and accepted name, grade, gender and countryId from
@@ -1024,10 +1035,13 @@ export function registerAssessmentRoutes(app: Express) {
       // is given every grade already charged and asks there (owner,
       // 2026-11-19). Null for everyone else, whose grade is on a record.
       let chargedGrades: string[] | null = null;
+      // A school student's own licence (migration 050): null for anyone else.
+      let licenceAllocated: boolean | null = null;
       if (capacity.poolOwnerType === 'organization') {
         const member = await storage.getOrganizationMemberByUserId(userId);
         currentGrade = member?.grade ?? null;
         repeatAllowed = member?.repeatAllowed === true;
+        licenceAllocated = capacity.isUnlimited || !!member?.licenceAllocatedAt;
       } else {
         const child = await storage.getChildProfileByGuardianUserId(userId);
         currentGrade = child?.grade ?? null;
@@ -1045,6 +1059,7 @@ export function registerAssessmentRoutes(app: Express) {
         currentGrade,
         sameGradeAlreadyCharged,
         chargedGrades,
+        licenceAllocated,
         // A school student with a report for this grade and no permission to
         // repeat it. The create route is the control; this lets the page say
         // so before the student answers anything.

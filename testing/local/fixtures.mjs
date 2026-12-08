@@ -176,6 +176,9 @@ export async function build() {
         dateOfBirth: "2010-05-0" + i,
         studentGender: i === 1 ? "male" : "female",
         passwordComplexity: "medium",
+        // A school allocates a licence before a student can start
+        // (migration 050); the fixture school does, as a real one would.
+        allocateLicence: true,
       }), `enrol student ${tag}${i}`);
       o.students.push({
         username: r.user?.username ?? r.username,

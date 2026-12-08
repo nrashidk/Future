@@ -178,6 +178,12 @@ export interface SectorWefSkillRow {
   importance: number | null; // 0-100
 }
 
+/** A school student's report was asked for with no licence allocated to them. */
+export class LicenceNotAllocatedError extends Error {
+  code = 'NO_LICENCE_ALLOCATED' as const;
+  constructor() { super('No licence is allocated to this student.'); }
+}
+
 export interface IStorage {
   // User operations
   getUser(id: string): Promise<User | undefined>;
@@ -443,6 +449,12 @@ export interface IStorage {
   }>;
   updateOrganizationMember(id: string, data: Partial<InsertOrganizationMember>): Promise<OrganizationMember>;
   setMemberRepeatAllowed(memberId: string, allowed: boolean): Promise<void>;
+  setRepeatAllowedWithAllocation(memberId: string, allowed: boolean): Promise<{ ok: true } | { ok: false; code: 'NOT_ENOUGH_LICENCES'; free: number }>;
+  allocateLicences(organizationId: string, memberIds: string[]): Promise<any>;
+  revokeLicences(organizationId: string, memberIds: string[]): Promise<{ revoked: string[] }>;
+  countAllocatedLicences(organizationId: string, tx?: any): Promise<number>;
+  hasUnfinishedAssessment(userId: string): Promise<boolean>;
+  isAssessmentCharged(assessmentId: string): Promise<boolean>;
   deleteOrganizationMember(id: string): Promise<boolean>;
 
   // Combined operations
@@ -4437,6 +4449,7 @@ export class DatabaseStorage implements IStorage {
   async getOrganizationAvailableCapacity(organizationId: string): Promise<{
     availableRewardCredits: number;
     availablePaidLicenses: number;
+    allocated: number;
     totalAvailable: number;
     isUnlimited: boolean;
   }> {
@@ -4447,13 +4460,169 @@ export class DatabaseStorage implements IStorage {
 
     const availableRewardCredits = Math.max(0, (org.rewardCredits || 0) - (org.rewardCreditsUsed || 0));
     const availablePaidLicenses = org.isUnlimitedLicenses ? Infinity : Math.max(0, org.totalLicenses - org.usedLicenses);
+    // Allocated to a student and not yet used: held, so not free (migration 050).
+    const allocated = await this.countAllocatedLicences(organizationId);
 
     return {
       availableRewardCredits,
       availablePaidLicenses: org.isUnlimitedLicenses ? Infinity : availablePaidLicenses,
-      totalAvailable: org.isUnlimitedLicenses ? Infinity : availableRewardCredits + availablePaidLicenses,
+      allocated,
+      // FREE TO ALLOCATE: what the school holds, less what is used, less what
+      // is already allocated to a student.
+      totalAvailable: org.isUnlimitedLicenses
+        ? Infinity
+        : Math.max(0, availableRewardCredits + availablePaidLicenses - allocated),
       isUnlimited: org.isUnlimitedLicenses || false,
     };
+  }
+
+  /** Has this assessment's licence already been charged (its report made)? */
+  async isAssessmentCharged(assessmentId: string): Promise<boolean> {
+    const [row] = await db.select({ id: licenseConsumptions.id }).from(licenseConsumptions)
+      .where(eq(licenseConsumptions.assessmentId, assessmentId));
+    return !!row;
+  }
+
+  /** Has this account an assessment started (past step 1) and not finished? */
+  async hasUnfinishedAssessment(userId: string): Promise<boolean> {
+    const [row] = await db
+      .select({ n: sql<number>`count(*)::int` })
+      .from(assessments)
+      .where(and(eq(assessments.userId, userId), eq(assessments.isCompleted, false), gt(assessments.currentStep, 1)));
+    return Number(row?.n ?? 0) > 0;
+  }
+
+  /** Licences allocated to this school's students and not yet used. */
+  async countAllocatedLicences(organizationId: string, tx: any = db): Promise<number> {
+    const [row] = await tx
+      .select({ n: sql<number>`count(*)::int` })
+      .from(organizationMembers)
+      .where(and(
+        eq(organizationMembers.organizationId, organizationId),
+        eq(organizationMembers.role, 'student'),
+        isNotNull(organizationMembers.licenceAllocatedAt),
+      ));
+    return Number(row?.n ?? 0);
+  }
+
+  /**
+   * ALLOCATE A LICENCE TO EACH OF THESE STUDENTS (owner, 2026-12-08).
+   *
+   * ALL OR NOTHING. If the school has fewer free licences than students who
+   * need one, nothing is allocated and the caller is told both figures: the
+   * product never picks who gets one. One transaction with the school row
+   * locked, so two admins allocating at once cannot both spend the last one
+   * (the same lock consumeLicense takes).
+   *
+   * Skipped, and reported: a member who is not a student of this school, one
+   * already allocated, and one who already has a charged report for the grade
+   * the school has them in -- a licence for them is a repeat, which is the
+   * school's separate decision (allowRepeatWithAllocation).
+   */
+  async allocateLicences(organizationId: string, memberIds: string[]): Promise<
+    | { ok: true; allocated: string[]; skipped: { memberId: string; reason: 'not_a_student' | 'already_allocated' | 'has_report_for_grade' }[]; free: number }
+    | { ok: false; code: 'NOT_ENOUGH_LICENCES'; free: number; requested: number }
+  > {
+    return db.transaction(async (tx: any) => {
+      await tx.execute(sql`SELECT 1 FROM organizations WHERE id = ${organizationId} FOR UPDATE`);
+      const [org] = await tx.select().from(organizations).where(eq(organizations.id, organizationId));
+      const ids = Array.from(new Set(memberIds));
+      const members = ids.length
+        ? await tx.select().from(organizationMembers).where(inArray(organizationMembers.id, ids))
+        : [];
+      const byId = new Map(members.map((m: any) => [m.id, m]));
+      const skipped: { memberId: string; reason: 'not_a_student' | 'already_allocated' | 'has_report_for_grade' }[] = [];
+      const candidates: any[] = [];
+      for (const id of ids) {
+        const m: any = byId.get(id);
+        if (!m || m.organizationId !== organizationId || m.role !== 'student') { skipped.push({ memberId: id, reason: 'not_a_student' }); continue; }
+        if (m.licenceAllocatedAt) { skipped.push({ memberId: id, reason: 'already_allocated' }); continue; }
+        candidates.push(m);
+      }
+      const charges = candidates.length
+        ? await tx.select({ studentUserId: licenseConsumptions.studentUserId, grade: licenseConsumptions.grade })
+            .from(licenseConsumptions)
+            .where(inArray(licenseConsumptions.studentUserId, candidates.map((m) => m.userId)))
+        : [];
+      const toAllocate: any[] = [];
+      for (const m of candidates) {
+        const g = toCanonicalGrade(m.grade);
+        const hasReport = !!g && charges.some((c: any) => c.studentUserId === m.userId && toCanonicalGrade(c.grade) === g);
+        if (hasReport) skipped.push({ memberId: m.id, reason: 'has_report_for_grade' });
+        else toAllocate.push(m);
+      }
+      const free = org?.isUnlimitedLicenses ? Infinity : await this.freeLicencesOnTx(tx, org);
+      if (toAllocate.length > free) {
+        return { ok: false as const, code: 'NOT_ENOUGH_LICENCES' as const, free, requested: toAllocate.length };
+      }
+      if (toAllocate.length) {
+        await tx.update(organizationMembers)
+          .set({ licenceAllocatedAt: new Date() })
+          .where(inArray(organizationMembers.id, toAllocate.map((m) => m.id)));
+      }
+      return { ok: true as const, allocated: toAllocate.map((m) => m.id), skipped, free: free - toAllocate.length };
+    });
+  }
+
+  /** Take back unused licences from these students. Used ones cannot be: they are reports. */
+  async revokeLicences(organizationId: string, memberIds: string[]): Promise<{ revoked: string[] }> {
+    const ids = Array.from(new Set(memberIds));
+    if (!ids.length) return { revoked: [] };
+    const rows = await db.update(organizationMembers)
+      .set({ licenceAllocatedAt: null })
+      .where(and(
+        inArray(organizationMembers.id, ids),
+        eq(organizationMembers.organizationId, organizationId),
+        eq(organizationMembers.role, 'student'),
+        isNotNull(organizationMembers.licenceAllocatedAt),
+      ))
+      .returning({ id: organizationMembers.id });
+    return { revoked: rows.map((r: any) => r.id) };
+  }
+
+  /**
+   * ALLOWING A REPEAT ALLOCATES THE LICENCE FOR IT (owner, 2026-12-08). Refused
+   * when the school has none free, unless the student already holds one.
+   * Withdrawing the permission gives the licence back.
+   */
+  async setRepeatAllowedWithAllocation(memberId: string, allowed: boolean): Promise<
+    { ok: true } | { ok: false; code: 'NOT_ENOUGH_LICENCES'; free: number }
+  > {
+    return db.transaction(async (tx: any) => {
+      const [m] = await tx.select().from(organizationMembers).where(eq(organizationMembers.id, memberId));
+      if (!m) return { ok: true as const };
+      await tx.execute(sql`SELECT 1 FROM organizations WHERE id = ${m.organizationId} FOR UPDATE`);
+      if (!allowed) {
+        await tx.update(organizationMembers)
+          .set({ repeatAllowed: false, licenceAllocatedAt: null })
+          .where(eq(organizationMembers.id, memberId));
+        return { ok: true as const };
+      }
+      const [org] = await tx.select().from(organizations).where(eq(organizations.id, m.organizationId));
+      if (!m.licenceAllocatedAt && !org?.isUnlimitedLicenses) {
+        const free = await this.freeLicencesOnTx(tx, org);
+        if (free < 1) return { ok: false as const, code: 'NOT_ENOUGH_LICENCES' as const, free };
+      }
+      await tx.update(organizationMembers)
+        .set({ repeatAllowed: true, licenceAllocatedAt: m.licenceAllocatedAt ?? new Date() })
+        .where(eq(organizationMembers.id, memberId));
+      return { ok: true as const };
+    });
+  }
+
+  /** Free to allocate, read on the caller's transaction (the school row is locked). */
+  private async freeLicencesOnTx(tx: any, org: any): Promise<number> {
+    const [counts] = await tx
+      .select({
+        paid: sql<number>`count(*) FILTER (WHERE ${licenseConsumptions.currency} = 'paid')::int`,
+        reward: sql<number>`count(*) FILTER (WHERE ${licenseConsumptions.currency} = 'reward')::int`,
+      })
+      .from(licenseConsumptions)
+      .where(eq(licenseConsumptions.organizationId, org.id));
+    const allocated = await this.countAllocatedLicences(org.id, tx);
+    const paidFree = Math.max(0, (org.totalLicenses ?? 0) - Number(counts?.paid ?? 0));
+    const rewardFree = Math.max(0, (org.rewardCredits ?? 0) - Number(counts?.reward ?? 0));
+    return Math.max(0, paidFree + rewardFree - allocated);
   }
 
   /**
@@ -4683,9 +4852,34 @@ export class DatabaseStorage implements IStorage {
         .select({
           rewardCredits: organizations.rewardCredits,
           rewardCreditsUsed: organizations.rewardCreditsUsed,
+          isUnlimited: organizations.isUnlimitedLicenses,
         })
         .from(organizations)
         .where(eq(organizations.id, member.organizationId));
+
+      /**
+       * A SCHOOL STUDENT'S REPORT NEEDS THE LICENCE ALLOCATED TO THEM
+       * (owner, 2026-12-08). Regenerating a report already charged needs
+       * none and costs nothing. Otherwise no allocation, no report: the
+       * caller's transaction is rolled back by the throw, so nothing is
+       * marked complete and the student's answers are kept for when the
+       * school allocates one. Read after the lock, so a revoke that
+       * committed first is seen.
+       */
+      const [already] = await tx
+        .select({ currency: licenseConsumptions.currency })
+        .from(licenseConsumptions)
+        .where(eq(licenseConsumptions.assessmentId, params.assessmentId));
+      if (already) {
+        return { currency: already.currency as 'paid' | 'reward', poolOwnerType: 'organization' };
+      }
+      const [held] = await tx
+        .select({ at: organizationMembers.licenceAllocatedAt })
+        .from(organizationMembers)
+        .where(eq(organizationMembers.id, member.id));
+      if (!held?.at && !org?.isUnlimited) {
+        throw new LicenceNotAllocatedError();
+      }
       availableRewardCredits = Math.max(
         0,
         (org?.rewardCredits ?? 0) - (org?.rewardCreditsUsed ?? 0),
@@ -4732,6 +4926,10 @@ export class DatabaseStorage implements IStorage {
       .onConflictDoNothing({ target: licenseConsumptions.assessmentId });
 
     if (poolOwnerType === 'organization' && organizationId) {
+      // The allocation becomes this report: it is used, no longer held.
+      await tx.update(organizationMembers)
+        .set({ licenceAllocatedAt: null })
+        .where(eq(organizationMembers.userId, params.studentUserId));
       await this.recomputeOrganizationLicenseUsage(organizationId, tx);
     }
 
@@ -5454,6 +5652,8 @@ export class DatabaseStorage implements IStorage {
         // In the list on purpose: a column this function omits reads as
         // undefined to every caller, silently (see isPrimaryAdmin below).
         repeatAllowed: organizationMembers.repeatAllowed,
+        // A licence allocated and not yet used (migration 050).
+        licenceAllocatedAt: organizationMembers.licenceAllocatedAt,
         /**
          * OMITTED FROM THIS LIST UNTIL 2026-11-09, and four callers read it
          * off these rows — so each got `undefined` and the branch it guarded
@@ -5525,12 +5725,26 @@ export class DatabaseStorage implements IStorage {
       }
     }
     
+    // Which students already have a CHARGED report for the grade the school
+    // has them in: the roster's "Used" state, and the case where a licence is
+    // a repeat (migration 050).
+    const charges = memberUserIds.length > 0
+      ? await db
+          .select({ studentUserId: licenseConsumptions.studentUserId, grade: licenseConsumptions.grade })
+          .from(licenseConsumptions)
+          .where(inArray(licenseConsumptions.studentUserId, memberUserIds))
+      : [];
+
     // Enrich members with assessment status
-    return members.map(member => ({
-      ...member,
-      hasStartedAssessment: assessmentStatusMap.get(member.userId)?.hasStarted || false,
-      hasInProgressAssessment: assessmentStatusMap.get(member.userId)?.hasInProgress || false,
-    }));
+    return members.map(member => {
+      const g = toCanonicalGrade(member.grade);
+      return {
+        ...member,
+        hasStartedAssessment: assessmentStatusMap.get(member.userId)?.hasStarted || false,
+        hasInProgressAssessment: assessmentStatusMap.get(member.userId)?.hasInProgress || false,
+        reportForCurrentGrade: !!g && charges.some((c: any) => c.studentUserId === member.userId && toCanonicalGrade(c.grade) === g),
+      };
+    });
   }
 
   async getOrganizationStats(organizationId: string): Promise<{
@@ -5827,15 +6041,15 @@ export class DatabaseStorage implements IStorage {
           // before the seats it paid for.
           const licenseSource: 'paid' | 'reward' = rewardAvailable > 0 ? 'reward' : 'paid';
 
-          if (licenseSource === 'paid' && paidAvailable < 1) {
-            // Prefixed to match the sentence the routes already map to a 400
-            // (admin.routes.ts:778) rather than a 500 — a full school is a
-            // client-fixable state, not a server fault.
-            throw new Error(
-              `Quota exceeded: ${orgRow.name} has no available capacity. ` +
-                `All ${orgRow.totalLicenses} licenses and any reward credits have been used.`,
-            );
-          }
+          // NO QUOTA REFUSAL HERE ANY MORE (owner, 2026-12-08). This used to
+          // refuse a student once the roster held as many students as the
+          // school had licences -- a leftover of the enrolment-charged model
+          // that the pool replaced, which the pool's own "enrolling costs
+          // nothing" said was gone. A student is added whether or not a
+          // licence is free; what limits reports is the allocation
+          // (allocateLicences), not the roster. license_source is still
+          // written because a CHECK requires it on a student row.
+          void paidAvailable;
 
           const [user] = await tx
             .insert(users)
