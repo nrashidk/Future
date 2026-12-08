@@ -170,7 +170,7 @@ Suites: `guest`, `student`, `parent`, `admin`, `cross-tenant`, `report`,
 `migration-039-dryrun`, plus `premium-solo`, `individual-licences` and
 `migration-041-dryrun` and `migration-042-dryrun`, plus
 `erase-after-email-change`, `erase-charged-student` and `country-delete`, plus
-`reserved-email`, `reset-unlocks`, `login-limit`, `career-profiles`, `free-signup`, `school-topup`, `analytics-sectors`, `contribution-fix`, `migration-045-dryrun`, `migration-046-dryrun`, `migration-047-dryrun`, `migration-048-dryrun`, `admin-boundaries`, `migration-049-dryrun`, `races` (REAL Postgres only, see below) and `migration-044-dryrun` (run 044's dry-run LAST: between its
+`reserved-email`, `reset-unlocks`, `login-limit`, `career-profiles`, `free-signup`, `school-topup`, `analytics-sectors`, `contribution-fix`, `migration-045-dryrun`, `migration-046-dryrun`, `migration-047-dryrun`, `migration-048-dryrun`, `admin-boundaries`, `migration-049-dryrun`, `allocation`, `migration-050-dryrun`, `races` (REAL Postgres only, see below) and `migration-044-dryrun` (run 044's dry-run LAST: between its
 DOWN and UP the app's schema is missing two `users` columns).
 
 `webhook-idempotency`, `webhook-group-backstop` and `setup-invite` need two
@@ -283,10 +283,10 @@ removing the setup-link advisory lock fails `races.mjs` R-01 with three live
 links. **Use it for anything concurrent; a green concurrency case on PGlite
 still proves nothing.** It found that two simultaneous charges left
 `used_licenses` one SHORT of the ledger (each transaction counted only its own
-row); `consumeLicense` now locks the school row first (R-05). R-04 measures,
-and does not assert, the overdraw at the end of a balance: the pool is checked
-when an assessment starts, never when the report is charged -- owner's
-decision, `docs/launch-readiness.md` item 18.
+row); `consumeLicense` now locks the school row first (R-05). R-04 used to MEASURE the
+overdraw at the end of a balance (checked at start, charged at report); since
+licence allocation (2026-12-08) it ASSERTS that two admins allocating the
+last free licence at once give it to exactly one student.
 
 ## How tests lie here — read this before trusting a pass
 
@@ -428,7 +428,32 @@ One licence = one completed assessment with a generated report. Spent at
 **report generation**, from a pool belonging to a school or to a parent account
 (one account, one child, enforced at the schema). Enrolling costs nothing,
 abandoning a half-finished assessment costs nothing, and a student who leaves
-takes nothing, because the licence was attached to the pool and never to them.
+takes nothing back with them.
+
+**A SCHOOL ALLOCATES A LICENCE TO A STUDENT BEFORE IT IS USED (owner,
+2026-12-08, migration 050).** `organization_members.licence_allocated_at`:
+set by the school, cleared by `consumeLicense` in the transaction that charges
+it. Free to allocate = total + reward - used - allocated, and
+`allocateLicences` is ALL OR NOTHING under the school-row lock (409
+`NOT_ENOUGH_LICENCES` with `free` and `requested`; it never picks who gets
+one). A school student without one cannot START (403
+`NO_LICENCE_ALLOCATED`, except to start over an unfinished assessment) and
+gets NO REPORT (403, answers kept; `consumeLicense` throws
+`LicenceNotAllocatedError` inside the transaction, which is the control).
+Allowing a repeat allocates; withdrawing it revokes. Bulk allocation skips a
+student who already has a charged report for their grade (that is a repeat).
+Revoke works mid-assessment: the student may continue or start over, with a
+banner, and the report waits. Adding students is never refused for capacity
+any more -- the route's check AND a leftover enrolment cap in
+`createUserWithCredentials` (from the enrol-and-charge model) were removed.
+Unlimited schools need no allocation. Individuals and parents are untouched.
+`/api/licenses/me` gives a school student their OWN availability (1 or 0).
+Migration 050 backfills an allocation for students with an assessment in
+progress or a repeat permission, most recent first, within what is free.
+`allocation.mjs` (15; mutation fails AL-03/04/05/13/14), `migration-050-dryrun`
+(5), `races.mjs` R-04 (real Postgres; without the lock `codes=200,200`).
+**This replaced the end-of-balance overdraw** (launch list item 18): a
+school's reports can no longer outnumber its licences.
 
 **Two ledgers, one for each direction.** `license_grants` records every change
 to a school's entitlement — a Stripe purchase, a superadmin comp, a correction

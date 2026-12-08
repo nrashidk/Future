@@ -39,7 +39,7 @@ Status: ⏳ open · ✅ done · 🔍 in progress. Owner = who has to act.
 | 16 | The public landing page lists every school's name with no opt-in. Customers' names need their consent | Nasser (decision) | ⏳ |
 | 17 | `/health` showed `stale: true` on 2026-11-25: the free instance slept and the 72-hour deletions did not run. Fixed by items 3 and 4 | Nasser | ⏳ |
 
-| 18 | **A school can finish more reports than it has licences.** The balance is checked when a student STARTS an assessment, never when the report is charged. One licence left, two students start: both finish, both get reports, the school goes to 2 of 1 (seen on real Postgres). Same with 30 students starting at once on 10 licences. Options: (a) leave it — the school gets the extra reports free; (b) refuse the report until the school tops up (the student finished but sees no report); (c) reserve a licence when the assessment starts and release it if abandoned | Nasser (decision) | ⏳ |
+| 18 | A school could finish more reports than it had licences (checked at start, charged at report) | Nasser decided 2026-12-08 | 🔍 Built on branch `licence-allocation`: each student is ALLOCATED a licence by the school; used when the report is made; never more allocated than free; revoke allowed mid-assessment (answers kept, report waits). Proved on real Postgres. Awaiting Nasser's look before it goes live |
 | 19 | Confirm all three schools still have their admin after migration 049 (open Manage Admins as superadmin, or sign in as each admin) | Nasser (click) | ⏳ |
 
 ## Switch that flips at launch
