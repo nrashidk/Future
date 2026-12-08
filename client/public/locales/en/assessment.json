@@ -340,5 +340,11 @@
     "title": "Generating Your Results...",
     "subtitle": "Please wait while we prepare your personalized career recommendations.",
     "hint": "This may take a moment. You can safely wait on this page."
+  },
+  "noLicence": {
+    "title": "No licence allocated yet",
+    "body": "Your school hasn't allocated you an assessment licence. Contact your school admin to allocate one, then come back here to start.",
+    "banner": "No licence is allocated to you. You can continue or start over, but your report will wait until your school admin allocates a licence.",
+    "reportWaits": "Your answers are saved. No licence is allocated to you, so your report will be ready once your school admin allocates one. Contact your school admin."
   }
 }

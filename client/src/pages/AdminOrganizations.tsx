@@ -26,7 +26,8 @@ import { Separator } from "@/components/ui/separator";
 import { 
   Home, Plus, Download, Upload, Edit, Trash2, GraduationCap, 
   Users, Building2, Key, RefreshCw, FileDown, Lock, LockOpen, User, LogOut, BarChart, Shield, FileQuestion, Gift,
-  Link as LinkIcon, X, ClipboardCheck, AlertTriangle, Eye, RotateCcw
+  Link as LinkIcon, X, ClipboardCheck, AlertTriangle, Eye, RotateCcw,
+  Ticket,
 } from "lucide-react";
 import { StickyNote } from "@/components/StickyNote";
 import ContributeQuestions from "@/components/admin/ContributeQuestions";
@@ -175,6 +176,10 @@ interface OrganizationMember {
   hasInProgressAssessment: boolean;
   isLocked: boolean;
   repeatAllowed?: boolean;
+  // A licence allocated and not yet used (migration 050), and whether the
+  // student already has a charged report for the grade they are in.
+  licenceAllocatedAt?: string | null;
+  reportForCurrentGrade?: boolean;
   passwordLastReset?: string;
   passwordResetBy?: string;
   user: {
@@ -244,6 +249,7 @@ function AdminOrganizationsPage() {
   const [letterFilter, setLetterFilter] = useState<string | null>(null);
   const [roleFilter, setRoleFilter] = useState<"all" | "admin" | "student">("all");
   const [statusFilter, setStatusFilter] = useState<"all" | "not_active" | "active" | "in_progress" | "completed">("all");
+  const [licenceFilter, setLicenceFilter] = useState<"all" | "allocated" | "none" | "used">("all");
   const [bulkResetResults, setBulkResetResults] = useState<Array<{ userId: string; username: string | null; newPassword: string | null; success: boolean; error?: string }>>([]);
   const [isBulkResetResultsModalOpen, setIsBulkResetResultsModalOpen] = useState(false);
 
@@ -334,7 +340,38 @@ function AdminOrganizationsPage() {
     setSelectedMemberIds([]);
     setRoleFilter("all");
     setStatusFilter("all");
+    setLicenceFilter("all");
   }, [selectedOrgId]);
+
+  // ALLOCATE OR REVOKE LICENCES (owner, 2026-12-08). All or nothing on the
+  // server: if fewer are free than selected, nothing is allocated and the
+  // admin is told both figures.
+  const licencesMutation = useMutation({
+    mutationFn: async ({ memberIds, action }: { memberIds: string[]; action: 'allocate' | 'revoke' }) => {
+      const res = await apiRequest('POST', `/api/admin/organizations/${selectedOrgId}/members/licences`, { memberIds, action });
+      return { action, body: await res.json() };
+    },
+    onSuccess: ({ action, body }) => {
+      const skippedReport = (body.skipped ?? []).filter((x: { reason: string }) => x.reason === 'has_report_for_grade').length;
+      const description = action === 'allocate'
+        ? [t('orgs.licencesAllocatedToast', { count: body.allocated }), skippedReport ? t('orgs.licencesSkippedReport', { count: skippedReport }) : ''].filter(Boolean).join(' ')
+        : t('orgs.licencesRevokedToast', { count: body.revoked });
+      toast({ title: t('superadmin.success'), description });
+      setSelectedMemberIds([]);
+      queryClient.invalidateQueries({ queryKey: ['/api/admin/organizations', selectedOrgId, 'members'] });
+      queryClient.invalidateQueries({ queryKey: ['/api/admin/organizations'] });
+    },
+    onError: (error: any) => {
+      const body = parseErrorBody(error);
+      toast({
+        title: t('superadmin.error'),
+        description: body?.code === 'NOT_ENOUGH_LICENCES'
+          ? t('orgs.notEnoughLicences', { free: body.free, requested: body.requested })
+          : serverErrorMessage(error) || t('orgs.licencesError'),
+        variant: "destructive",
+      });
+    },
+  });
 
   // Bulk delete mutation
   const bulkDeleteMutation = useMutation({
@@ -385,6 +422,10 @@ function AdminOrganizationsPage() {
   });
 
   // Filter members based on role and status
+  // Licences allocated to students and not yet used (migration 050): held,
+  // so not free to allocate. Counted from the roster already on the page.
+  const allocatedCount = members.filter(m => m.role === 'student' && !!m.licenceAllocatedAt).length;
+
   const filteredMembers = members.filter(member => {
     // Role filter
     if (roleFilter === "admin" && member.role !== "admin") return false;
@@ -394,6 +435,10 @@ function AdminOrganizationsPage() {
     // so any status filter leaves them out; it used to let them through, and
     // "Completed" listed the admin among the students who had finished.
     if (statusFilter !== "all" && member.role === "admin") return false;
+    if (licenceFilter !== "all") {
+      if (member.role === "admin") return false;
+      if (licenceState(member) !== licenceFilter) return false;
+    }
     if (statusFilter !== "all") {
       const status = getMemberStatus(member, t);
       if (statusFilter === "not_active" && status.key !== "not_active") return false;
@@ -754,7 +799,7 @@ function AdminOrganizationsPage() {
             </Card>
 
             {/* Licenses Section */}
-            <div className="grid grid-cols-1 md:grid-cols-3 gap-4">
+            <div className={`grid grid-cols-1 gap-4 ${selectedOrg.isUnlimitedLicenses ? 'md:grid-cols-3' : 'md:grid-cols-4'}`}>
               <StickyNote color="green" rotation="1" className="p-6">
                 <p className="text-sm text-muted-foreground mb-2">{t('orgs.licenseStatus')}</p>
                 <p className="text-3xl font-bold">
@@ -765,10 +810,16 @@ function AdminOrganizationsPage() {
                 <p className="text-sm text-muted-foreground mb-2">{t('superadmin.licenseUtilization')}</p>
                 <p className="text-3xl font-bold">{selectedOrg.usedLicenses}</p>
               </StickyNote>
+              {!selectedOrg.isUnlimitedLicenses && (
+                <StickyNote color="purple" rotation="-1" className="p-6" data-testid="tile-licences-allocated">
+                  <p className="text-sm text-muted-foreground mb-2">{t('orgs.licencesAllocatedTile')}</p>
+                  <p className="text-3xl font-bold">{allocatedCount}</p>
+                </StickyNote>
+              )}
               <StickyNote color="yellow" rotation="2" className="p-6">
-                <p className="text-sm text-muted-foreground mb-2">{t('orgs.available')}</p>
+                <p className="text-sm text-muted-foreground mb-2">{selectedOrg.isUnlimitedLicenses ? t('orgs.available') : t('orgs.licencesFreeTile')}</p>
                 <p className="text-3xl font-bold">
-                  {selectedOrg.isUnlimitedLicenses ? t('orgs.unlimited') : (selectedOrg.totalLicenses - selectedOrg.usedLicenses)}
+                  {selectedOrg.isUnlimitedLicenses ? t('orgs.unlimited') : Math.max(0, selectedOrg.totalLicenses - selectedOrg.usedLicenses - allocatedCount)}
                 </p>
               </StickyNote>
             </div>
@@ -832,6 +883,19 @@ function AdminOrganizationsPage() {
                         <SelectItem value="completed">{t('orgs.completed')}</SelectItem>
                       </SelectContent>
                     </Select>
+                    {!selectedOrg.isUnlimitedLicenses && (
+                      <Select value={licenceFilter} onValueChange={(v) => setLicenceFilter(v as typeof licenceFilter)}>
+                        <SelectTrigger className="w-[160px]" data-testid="select-licence-filter">
+                          <SelectValue placeholder={t('orgs.licenceCol')} />
+                        </SelectTrigger>
+                        <SelectContent>
+                          <SelectItem value="all">{t('orgs.allLicences')}</SelectItem>
+                          <SelectItem value="none">{t('orgs.licenceNone')}</SelectItem>
+                          <SelectItem value="allocated">{t('orgs.licenceAllocated')}</SelectItem>
+                          <SelectItem value="used">{t('orgs.licenceUsed')}</SelectItem>
+                        </SelectContent>
+                      </Select>
+                    )}
                   </div>
                 </div>
                 <div className="flex gap-2 flex-wrap">
@@ -920,7 +984,30 @@ function AdminOrganizationsPage() {
                     {t('orgs.exportStudents')}
                   </Button>
                   {selectedMemberIds.length > 0 && (
-                    <div className="flex gap-2">
+                    <div className="flex gap-2 flex-wrap">
+                      {!selectedOrg.isUnlimitedLicenses && (
+                        <>
+                          <Button
+                            size="sm"
+                            variant="outline"
+                            disabled={licencesMutation.isPending}
+                            onClick={() => licencesMutation.mutate({ memberIds: selectedMemberIds, action: 'allocate' })}
+                            data-testid="button-bulk-allocate"
+                          >
+                            <Ticket className="w-4 h-4 me-2" />
+                            {t('orgs.allocateLicences')}
+                          </Button>
+                          <Button
+                            size="sm"
+                            variant="outline"
+                            disabled={licencesMutation.isPending}
+                            onClick={() => licencesMutation.mutate({ memberIds: selectedMemberIds, action: 'revoke' })}
+                            data-testid="button-bulk-revoke"
+                          >
+                            {t('orgs.revokeLicences')}
+                          </Button>
+                        </>
+                      )}
                       {/* Asks first, as the superadmin's bulk reset does: one
                           click used to replace every selected student's
                           password at once (school-admin walk, 2026-11-15). */}
@@ -1199,6 +1286,7 @@ function AdminOrganizationsPage() {
                           <TableHead>{t('orgs.grade')}</TableHead>
                           <TableHead>{t('orgs.studentId')}</TableHead>
                           <TableHead>{t('orgs.status')}</TableHead>
+                          {!selectedOrg.isUnlimitedLicenses && <TableHead>{t('orgs.licenceCol')}</TableHead>}
                           <TableHead className="text-right">{t('orgs.actions')}</TableHead>
                         </TableRow>
                       </TableHeader>
@@ -1259,8 +1347,20 @@ function AdminOrganizationsPage() {
                                 })()}
                               </div>
                             </TableCell>
+                            {!selectedOrg.isUnlimitedLicenses && (
+                              <TableCell data-testid={`cell-licence-${member.id}`}>
+                                {member.role === 'student' ? (() => {
+                                  const st = licenceState(member);
+                                  return (
+                                    <Badge variant={st === 'allocated' ? 'default' : st === 'used' ? 'secondary' : 'outline'} className="text-xs">
+                                      {t(st === 'allocated' ? 'orgs.licenceAllocated' : st === 'used' ? 'orgs.licenceUsed' : 'orgs.licenceNone')}
+                                    </Badge>
+                                  );
+                                })() : '-'}
+                              </TableCell>
+                            )}
                             <TableCell className="text-right">
-                              <MemberActions member={member} organizationId={selectedOrg.id} />
+                              <MemberActions member={member} organizationId={selectedOrg.id} unlimited={!!selectedOrg.isUnlimitedLicenses} />
                             </TableCell>
                           </TableRow>
                         ))}
@@ -2126,6 +2226,20 @@ function GenderSelect({ id, value, onValueChange, error }: {
   );
 }
 
+/** A student's licence as the roster shows it (migration 050). */
+function licenceState(member: OrganizationMember): 'allocated' | 'none' | 'used' {
+  if (member.licenceAllocatedAt) return 'allocated';
+  return member.reportForCurrentGrade ? 'used' : 'none';
+}
+
+/** The JSON body of a failed apiRequest, when it carried one ("409: {...}"). */
+function parseErrorBody(error: unknown): any {
+  const msg = error instanceof Error ? error.message : String(error ?? '');
+  const i = msg.indexOf('{');
+  if (i < 0) return null;
+  try { return JSON.parse(msg.slice(i)); } catch { return null; }
+}
+
 function CreateMemberForm({ organizationId, onSuccess }: { organizationId: string; onSuccess: () => void }) {
   const { toast } = useToast();
   const { t } = useTranslation('admin');
@@ -2137,6 +2251,7 @@ function CreateMemberForm({ organizationId, onSuccess }: { organizationId: strin
     dateOfBirth: "",
     username: "",
     passwordComplexity: "medium" as "easy" | "medium" | "strong",
+    allocateLicence: true,
   });
   const [createdCredentials, setCreatedCredentials] = useState<{ username: string; password: string } | null>(null);
   // Grade and gender are required by the DB (the role-scoped CHECK on
@@ -2159,7 +2274,12 @@ function CreateMemberForm({ organizationId, onSuccess }: { organizationId: strin
     },
     onSuccess: (data) => {
       setCreatedCredentials({ username: data.user.username, password: data.password });
-      toast({ title: t('superadmin.success'), description: t('orgs.studentCreateSuccess') });
+      toast({
+        title: t('superadmin.success'),
+        description: formData.allocateLicence && data.licenceAllocated === false
+          ? `${t('orgs.studentCreateSuccess')} ${t('orgs.addedUnallocated')}`
+          : t('orgs.studentCreateSuccess'),
+      });
       queryClient.invalidateQueries({ queryKey: ['/api/admin/organizations'] });
       queryClient.invalidateQueries({ queryKey: ['/api/admin/organizations', organizationId, 'members'] });
     },
@@ -2334,6 +2454,15 @@ function CreateMemberForm({ organizationId, onSuccess }: { organizationId: strin
         </div>
       </div>
 
+      <label className="flex items-center gap-2 text-sm">
+        <Checkbox
+          checked={formData.allocateLicence}
+          onCheckedChange={(v) => setFormData(f => ({ ...f, allocateLicence: v === true }))}
+          data-testid="checkbox-allocate-licence"
+        />
+        {t('orgs.allocateOne')}
+      </label>
+
       <div className="flex justify-end gap-2 pt-4">
         <Button type="submit" disabled={mutation.isPending} data-testid="button-submit-member">
           {mutation.isPending ? t('orgs.creatingStudentBtn') : t('orgs.createStudentAccountBtn')}
@@ -2360,7 +2489,8 @@ function BulkUploadForm({ organizationId, onSuccess }: { organizationId: string;
   const { t } = useTranslation('admin');
   const [file, setFile] = useState<File | null>(null);
   const [passwordComplexity, setPasswordComplexity] = useState<"easy" | "medium" | "strong">("medium");
-  const [uploadResult, setUploadResult] = useState<{ success: number; failed: number; credentials: any[]; errors?: { member?: { fullName?: string }; error?: string }[] } | null>(null);
+  const [allocateLicences, setAllocateLicences] = useState(false);
+  const [uploadResult, setUploadResult] = useState<{ success: number; failed: number; credentials: any[]; errors?: { member?: { fullName?: string }; error?: string }[]; allocation?: { ok: boolean; allocated?: number; free?: number; requested?: number } | null } | null>(null);
 
   const mutation = useMutation({
     mutationFn: async () => {
@@ -2380,6 +2510,7 @@ function BulkUploadForm({ organizationId, onSuccess }: { organizationId: string;
       const response = await apiRequest('POST', `/api/admin/organizations/${organizationId}/members/bulk`, {
         members: students,
         passwordComplexity,
+        allocateLicences,
       });
       return await response.json();
     },
@@ -2471,6 +2602,17 @@ function BulkUploadForm({ organizationId, onSuccess }: { organizationId: string;
             <p className="text-3xl font-bold">{uploadResult.failed}</p>
           </StickyNote>
         </div>
+
+        {uploadResult.allocation && (
+          <p
+            className={`text-sm rounded-md border p-3 ${uploadResult.allocation.ok ? '' : 'border-amber-500/40 bg-amber-500/10'}`}
+            data-testid="text-bulk-allocation"
+          >
+            {uploadResult.allocation.ok
+              ? t('orgs.licencesAllocatedToast', { count: uploadResult.allocation.allocated ?? 0 })
+              : t('orgs.uploadAllocationFailed', { free: uploadResult.allocation.free ?? 0, requested: uploadResult.allocation.requested ?? 0 })}
+          </p>
+        )}
 
         {/* WHICH rows failed, and why. The server always sent this; the dialog
             showed only the count, so an admin with a 300-row file and
@@ -2566,6 +2708,15 @@ function BulkUploadForm({ organizationId, onSuccess }: { organizationId: string;
           </Select>
         </div>
       </div>
+
+      <label className="flex items-center gap-2 text-sm">
+        <Checkbox
+          checked={allocateLicences}
+          onCheckedChange={(v) => setAllocateLicences(v === true)}
+          data-testid="checkbox-bulk-allocate"
+        />
+        {t('orgs.allocateOnUpload')}
+      </label>
 
       <div className="flex justify-end gap-2 pt-4">
         <Button 
@@ -2737,7 +2888,7 @@ function EditMemberForm({ member, organizationId, onSuccess }: {
   );
 }
 
-function MemberActions({ member, organizationId }: { member: OrganizationMember; organizationId: string }) {
+function MemberActions({ member, organizationId, unlimited = false }: { member: OrganizationMember; organizationId: string; unlimited?: boolean }) {
   const { toast } = useToast();
   const { t } = useTranslation('admin');
   const [isResetDialogOpen, setIsResetDialogOpen] = useState(false);
@@ -2778,6 +2929,32 @@ function MemberActions({ member, organizationId }: { member: OrganizationMember;
     },
     onError: (error: any) => {
       toast({ title: t('superadmin.error'), description: serverErrorMessage(error) || t('orgs.repeatError'), variant: "destructive" });
+    },
+  });
+
+  const oneLicenceMutation = useMutation({
+    mutationFn: async (action: 'allocate' | 'revoke') => {
+      const res = await apiRequest('POST', `/api/admin/organizations/${organizationId}/members/licences`, { memberIds: [member.id], action });
+      return { action, body: await res.json() };
+    },
+    onSuccess: ({ action, body }) => {
+      const n = action === 'allocate' ? body.allocated : body.revoked;
+      toast({
+        title: t('superadmin.success'),
+        description: action === 'allocate' ? t('orgs.licencesAllocatedToast', { count: n }) : t('orgs.licencesRevokedToast', { count: n }),
+      });
+      queryClient.invalidateQueries({ queryKey: ['/api/admin/organizations', organizationId, 'members'] });
+      queryClient.invalidateQueries({ queryKey: ['/api/admin/organizations'] });
+    },
+    onError: (error: any) => {
+      const body = parseErrorBody(error);
+      toast({
+        title: t('superadmin.error'),
+        description: body?.code === 'NOT_ENOUGH_LICENCES'
+          ? t('orgs.notEnoughLicences', { free: body.free, requested: body.requested })
+          : serverErrorMessage(error) || t('orgs.licencesError'),
+        variant: "destructive",
+      });
     },
   });
 
@@ -2859,6 +3036,23 @@ function MemberActions({ member, organizationId }: { member: OrganizationMember;
       {/* Only for a student who HAS a report: with none there is nothing to
           repeat. Filled when a repeat is currently allowed, so the state is
           visible on the row and one more press withdraws it. */}
+      {/* ALLOCATE / REVOKE THIS STUDENT'S LICENCE (owner, 2026-12-08). Not
+          for a student whose licence would be a repeat: that is the repeat
+          button beside it, which allocates as it allows. */}
+      {member.role === 'student' && !unlimited && (member.licenceAllocatedAt || !member.reportForCurrentGrade) && (
+        <Button
+          variant={member.licenceAllocatedAt ? "secondary" : "ghost"}
+          size="icon"
+          title={t(member.licenceAllocatedAt ? 'orgs.revokeOne' : 'orgs.allocateOne')}
+          aria-label={t(member.licenceAllocatedAt ? 'orgs.revokeOne' : 'orgs.allocateOne')}
+          aria-pressed={!!member.licenceAllocatedAt}
+          disabled={oneLicenceMutation.isPending}
+          onClick={() => oneLicenceMutation.mutate(member.licenceAllocatedAt ? 'revoke' : 'allocate')}
+          data-testid={`button-licence-${member.id}`}
+        >
+          <Ticket className="w-4 h-4" />
+        </Button>
+      )}
       {member.role === 'student' && member.hasCompletedAssessment && (
         <Button
           variant={member.repeatAllowed ? "secondary" : "ghost"}

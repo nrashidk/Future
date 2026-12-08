@@ -1052,7 +1052,11 @@ export function registerAssessmentRoutes(app: Express) {
       res.json({
         onPool: true,
         poolOwnerType: capacity.poolOwnerType,
-        available: capacity.isUnlimited ? null : capacity.totalAvailable,
+        // A school student's own availability is THEIR allocation (migration
+        // 050), not the school's stock: 1 held, 0 not. Everyone else: their pool.
+        available: capacity.isUnlimited
+          ? null
+          : licenceAllocated !== null ? (licenceAllocated ? 1 : 0) : capacity.totalAvailable,
         availableRewardCredits: capacity.availableRewardCredits,
         availablePaidLicenses: capacity.isUnlimited ? null : capacity.availablePaidLicenses,
         isUnlimited: capacity.isUnlimited,

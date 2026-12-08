@@ -114,6 +114,7 @@ export default function Assessment() {
     isFreeCapReached,
     sameGradeAlreadyCharged,
     repeatBlocked,
+    licenceMissing,
     personalPoolEmpty,
     chargedGrades,
   } = useAssessmentAvailability();
@@ -224,8 +225,10 @@ export default function Assessment() {
   const showsPollingScreen = isPollingForResults;
   const showsSchoolDataIncomplete =
     isOrgStudent === true && !availLoading && schoolDataIncomplete && hasAvailable && !hasInProgress;
+  // Not when the reason is a missing allocation: that has its own screen
+  // (showsNoLicence) naming who can fix it.
   const showsCompletionLock =
-    isOrgStudent === true && !availLoading && !hasAvailable && !hasInProgress;
+    isOrgStudent === true && !availLoading && !hasAvailable && !hasInProgress && !licenceMissing;
   // FREE ACCOUNT AT THE CAP. Its own full condition, not a fallthrough from the
   // branch above: the :904 comment on that one records why stating the condition
   // beats relying on branch order, and this screen is the case that would break
@@ -259,13 +262,17 @@ export default function Assessment() {
   // a repeat (owner's decision, 2026-11-12). The create route refuses with
   // REPEAT_NOT_ALLOWED; this is the screen that says so before any answering.
   const showsRepeatBlocked = !availLoading && repeatBlocked && !hasInProgress;
+  // NO LICENCE ALLOCATED (owner, 2026-12-08). Nothing under way: the student
+  // cannot start, and is told who can fix it. Something under way: they may
+  // continue or start over, with a banner saying the report will wait.
+  const showsNoLicence = !availLoading && licenceMissing && !hasInProgress && !repeatBlocked;
   const showsRepeatWarning =
     !availLoading && sameGradeAlreadyCharged && !hasInProgress && !repeatAcknowledged && !showsRepeatBlocked &&
     !showsCompletionLock && !showsFreeCapReached && !showsPollingScreen;
   const isOnTerminalScreen =
     showsPollingScreen || showsSchoolDataIncomplete || showsCompletionLock ||
     showsFreeCapReached || showsRepeatWarning || showsRepeatBlocked ||
-    showsPersonalPoolEmpty;
+    showsPersonalPoolEmpty || showsNoLicence;
 
   // True when the student has started filling in data and hasn't finished yet.
   //
@@ -1059,7 +1066,12 @@ export default function Assessment() {
             setLocation("/results?assessmentId=" + assessment.id);
           } catch (genError) {
             console.error("Error generating recommendations:", genError);
-            setAspirationsError(t("errors.generateFailedDesc"));
+            const { serverErrorCode } = await import("@/lib/queryClient");
+            setAspirationsError(
+              serverErrorCode(genError) === "NO_LICENCE_ALLOCATED"
+                ? t("noLicence.reportWaits")
+                : t("errors.generateFailedDesc"),
+            );
           }
         } else {
           // Advance to quiz step - React batches state updates so assessmentId will be available
@@ -1262,6 +1274,29 @@ export default function Assessment() {
     );
   }
 
+  if (showsNoLicence) {
+    return (
+      <PageLayout variant="gradient">
+        <div className="flex items-center justify-center px-4 py-12 min-h-[calc(100vh-12rem)]">
+          <div className="max-w-md w-full text-center space-y-6 rounded-xl p-8" data-testid="screen-no-licence">
+            <div className="inline-flex items-center justify-center w-16 h-16 rounded-full bg-primary/10">
+              <ClipboardCheck className="w-8 h-8 text-primary" />
+            </div>
+            <div className="space-y-2">
+              <h1 className="text-3xl md:text-4xl font-bold">{t("noLicence.title")}</h1>
+              <p className="text-lg text-muted-foreground">{t("noLicence.body")}</p>
+            </div>
+            {completedReportId && (
+              <Button asChild size="lg" className="w-full text-lg px-8 py-6 rounded-full shadow-xl" data-testid="button-no-licence-view-report">
+                <a href={`/results?assessmentId=${completedReportId}`}>{t("lock.viewReport")}</a>
+              </Button>
+            )}
+          </div>
+        </div>
+      </PageLayout>
+    );
+  }
+
   if (showsRepeatBlocked) {
     return (
       <PageLayout variant="gradient">
@@ -1407,6 +1442,15 @@ export default function Assessment() {
           </AlertDialogFooter>
         </AlertDialogContent>
       </AlertDialog>
+      {/* NO LICENCE, ASSESSMENT UNDER WAY (owner, 2026-12-08): the student
+          may continue or start over, and is told the report will wait for the
+          school to allocate a licence. */}
+      {licenceMissing && !showsNoLicence && (
+        <div className="bg-amber-500/10 border-b border-amber-500/40" role="status" data-testid="banner-no-licence">
+          <div className="max-w-6xl mx-auto px-4 py-3 text-sm">{t("noLicence.banner")}</div>
+        </div>
+      )}
+
       {/* Guest Banner — "create an account to save your progress".
           GATED ON assessmentId, which is what makes that sentence true. It is
           set by the POST handleNext fires on leaving Subjects (step 3), so the

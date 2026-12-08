@@ -80,6 +80,7 @@ export function useAssessmentAvailability() {
     isUnlimited: boolean;
     sameGradeAlreadyCharged: boolean;
     repeatBlocked?: boolean;
+    licenceAllocated?: boolean | null;
     currentGrade: string | null;
     chargedGrades?: string[] | null;
   }>({
@@ -157,6 +158,10 @@ export function useAssessmentAvailability() {
     // allowed a repeat. The server refuses the create; this is so the page can
     // say so first.
     repeatBlocked: licenseBalance?.repeatBlocked === true,
+    // A school student with no licence allocated (migration 050): they cannot
+    // start, and an assessment already under way gets no report until the
+    // school allocates one. False for everyone else, and while unknown.
+    licenceMissing: licenseBalance?.licenceAllocated === false,
     // An individual's already-charged grades (canonical), for the step-1
     // warning. Empty for everyone whose grade is on a record.
     chargedGrades: licenseBalance?.chargedGrades ?? [],
