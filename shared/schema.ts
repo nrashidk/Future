@@ -396,7 +396,17 @@ export const organizationMembers = pgTable("organization_members", {
    * from the school's pool, so it is the school's decision, not the student's.
    */
   repeatAllowed: boolean("repeat_allowed").notNull().default(false),
-  
+  /**
+   * A LICENCE ALLOCATED TO THIS STUDENT, NOT YET USED (owner, 2026-12-08,
+   * migration 050). Set when the school allocates one; cleared in the same
+   * transaction that charges it, when the report is generated. NULL means
+   * none is held. A student without one cannot start an assessment and gets
+   * no report; a school cannot allocate more than it has free, so its
+   * reports can never outnumber its licences. Students only; an unlimited
+   * school does not need one.
+   */
+  licenceAllocatedAt: timestamp("licence_allocated_at"),
+
   // Admin actions audit
   passwordLastResetBy: varchar("password_last_reset_by"),
   passwordLastResetAt: timestamp("password_last_reset_at"),
