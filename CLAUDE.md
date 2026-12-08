@@ -461,8 +461,13 @@ Allocate licences -> Allocated, 2 / 43; his row's ticket button -> Not
 allocated, 1 / 44; Allocate on Khalid User (Used) -> "Licences allocated: 0
 Skipped 1 who already have a report for their grade; use Allow repeat".
 **Flagged, not changed:** that toast is titled "Success" with nothing
-allocated, and says "1 who already have". **Not seen live:** the student's
-"No licence allocated yet" screen.
+allocated, and says "1 who already have". **The student's side SEEN LIVE,
+same build** (`nasser.user.968283`, Test High School, nothing allocated):
+`/assessment` shows `screen-no-licence` ("No licence allocated yet ...
+Contact your school admin"), and `/api/licenses/me` reads
+`licenceAllocated: false, available: 0` while the school still has 45 paid
+licences -- the student sees their own availability, not the school's.
+**Not seen live:** the in-progress banner after a revoke; the Arabic screen.
 
 **Two ledgers, one for each direction.** `license_grants` records every change
 to a school's entitlement — a Stripe purchase, a superadmin comp, a correction
