@@ -40,7 +40,7 @@ Status: ⏳ open · ✅ done · 🔍 in progress. Owner = who has to act.
 | 17 | `/health` showed `stale: true` on 2026-11-25: the free instance slept and the 72-hour deletions did not run. Fixed by items 3 and 4 | Nasser | ⏳ |
 
 | 18 | A school could finish more reports than it had licences (checked at start, charged at report) | Nasser decided 2026-12-08 | 🔍 Built on branch `licence-allocation`: each student is ALLOCATED a licence by the school; used when the report is made; never more allocated than free; revoke allowed mid-assessment (answers kept, report waits). Proved on real Postgres. ✅ Live 2026-12-08 (build `4db0edd`), school side and the student's "No licence allocated yet" screen both seen working |
-| 19 | Confirm all three schools still have their admin after migration 049 (open Manage Admins as superadmin, or sign in as each admin) | Nasser (click) | ⏳ |
+| 19 | Confirm all three schools still have their admin after migration 049 (open Manage Admins as superadmin, or sign in as each admin) | Nasser (click) | ✅ 2026-12-08, build `199a366`, read as superadmin through the Manage Admins route (not a click): AD School — Nasser Al Ali, UAQ School — Nasser Rashid, Test High School — School Administrator; each the one admin and the primary |
 
 ## Switch that flips at launch
 
