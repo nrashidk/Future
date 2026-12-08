@@ -454,6 +454,15 @@ progress or a repeat permission, most recent first, within what is free.
 (5), `races.mjs` R-04 (real Postgres; without the lock `codes=200,200`).
 **This replaced the end-of-balance overdraw** (launch list item 18): a
 school's reports can no longer outnumber its licences.
+**SEEN LIVE, build `4db0edd`, 2026-12-08** (Test High School's admin, driven
+in Chrome at the owner's request): tiles 54 / 9 used / 1 allocated / 44 free
+(the backfill gave Aasha, mid-assessment, her licence); ticking Nasser User +
+Allocate licences -> Allocated, 2 / 43; his row's ticket button -> Not
+allocated, 1 / 44; Allocate on Khalid User (Used) -> "Licences allocated: 0
+Skipped 1 who already have a report for their grade; use Allow repeat".
+**Flagged, not changed:** that toast is titled "Success" with nothing
+allocated, and says "1 who already have". **Not seen live:** the student's
+"No licence allocated yet" screen.
 
 **Two ledgers, one for each direction.** `license_grants` records every change
 to a school's entitlement — a Stripe purchase, a superadmin comp, a correction
