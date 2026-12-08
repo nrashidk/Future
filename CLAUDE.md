@@ -2640,6 +2640,19 @@ so a student with one assessment in progress got a link to a raw 404.
     through, and **the OAuth path cannot be exercised offline** — it stays
     unproven.
   - **Dependency advisories: run the tool, the figures here go stale fast.**
+    **2026-12-08: `npm audit` reports 0, production AND dev** (GitHub had
+    20). Production: ws, dompurify, i18next, i18next-http-backend,
+    ip-address, cross-spawn, postcss-selector-parser bumped within their
+    majors; **archiver 7 -> 8**, which has no default export
+    (`new ZipArchive(...)` replaces `archiver("zip", ...)` in
+    `admin.routes.ts`), and readdir-glob's minimatch overridden to ^11.0.8.
+    Dev: vite 6.4.6, vitest 4.1.12, knip 5.88 (zod 4), typography's
+    postcss-selector-parser overridden. **npm 10.9 crashes** ("Cannot read
+    properties of null (reading 'edgesOut')") resolving vitest's optional
+    peers; `npx -y npm@11 install` works. Checked: tsc, 1592 unit tests,
+    build, all 75 suites on fresh databases, races on real Postgres, and a
+    REAL zip from the export route (no suite builds one: `org-admin` tests
+    only its guard) -- one 1.07 MB 8-page PDF plus the summary.
     **2026-11-23:** `npm audit --omit=dev` reports 0 high, 8 moderate, 1 low
     (GitHub's Dependabot count of 19 includes dev tools). Only ONE was
     reachable: `morgan` log injection (a `"` in a User-Agent could write a
