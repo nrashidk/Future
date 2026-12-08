@@ -356,7 +356,13 @@ function AdminOrganizationsPage() {
       const description = action === 'allocate'
         ? [t('orgs.licencesAllocatedToast', { count: body.allocated }), skippedReport ? t('orgs.licencesSkippedReport', { count: skippedReport }) : ''].filter(Boolean).join(' ')
         : t('orgs.licencesRevokedToast', { count: body.revoked });
-      toast({ title: t('superadmin.success'), description });
+      // Nothing changed is not a success: say so in the title (seen live,
+      // 2026-12-08: "Success" over "Licences allocated: 0").
+      const changed = action === 'allocate' ? (body.allocated ?? 0) : (body.revoked ?? 0);
+      const title = changed > 0
+        ? t('superadmin.success')
+        : t(action === 'allocate' ? 'orgs.nothingAllocatedTitle' : 'orgs.nothingRevokedTitle');
+      toast({ title, description });
       setSelectedMemberIds([]);
       queryClient.invalidateQueries({ queryKey: ['/api/admin/organizations', selectedOrgId, 'members'] });
       queryClient.invalidateQueries({ queryKey: ['/api/admin/organizations'] });
@@ -2939,9 +2945,14 @@ function MemberActions({ member, organizationId, unlimited = false }: { member: 
     },
     onSuccess: ({ action, body }) => {
       const n = action === 'allocate' ? body.allocated : body.revoked;
+      const skippedReport = (body.skipped ?? []).filter((x: { reason: string }) => x.reason === 'has_report_for_grade').length;
       toast({
-        title: t('superadmin.success'),
-        description: action === 'allocate' ? t('orgs.licencesAllocatedToast', { count: n }) : t('orgs.licencesRevokedToast', { count: n }),
+        title: (n ?? 0) > 0
+          ? t('superadmin.success')
+          : t(action === 'allocate' ? 'orgs.nothingAllocatedTitle' : 'orgs.nothingRevokedTitle'),
+        description: action === 'allocate'
+          ? [t('orgs.licencesAllocatedToast', { count: n }), skippedReport ? t('orgs.licencesSkippedReport', { count: skippedReport }) : ''].filter(Boolean).join(' ')
+          : t('orgs.licencesRevokedToast', { count: n }),
       });
       queryClient.invalidateQueries({ queryKey: ['/api/admin/organizations', organizationId, 'members'] });
       queryClient.invalidateQueries({ queryKey: ['/api/admin/organizations'] });

@@ -460,8 +460,11 @@ in Chrome at the owner's request): tiles 54 / 9 used / 1 allocated / 44 free
 Allocate licences -> Allocated, 2 / 43; his row's ticket button -> Not
 allocated, 1 / 44; Allocate on Khalid User (Used) -> "Licences allocated: 0
 Skipped 1 who already have a report for their grade; use Allow repeat".
-**Flagged, not changed:** that toast is titled "Success" with nothing
-allocated, and says "1 who already have". **The student's side SEEN LIVE,
+**Both toast faults FIXED (owner said fix):** with nothing allocated or
+revoked the title says "No licences allocated" / "No licences revoked"
+instead of "Success", and the skipped count is pluralised ("1 student who
+already has"), on the bulk buttons and the row button alike (the row button
+had not mentioned skips at all). **The student's side SEEN LIVE,
 same build** (`nasser.user.968283`, Test High School, nothing allocated):
 `/assessment` shows `screen-no-licence` ("No licence allocated yet ...
 Contact your school admin"), and `/api/licenses/me` reads
