@@ -18,9 +18,9 @@
  *   R-05  ...and in that same moment the school's used_licenses must equal its
  *         ledger rows (it drifted low: two charges, counter 1, before the
  *         school row was locked in consumeLicense)
- *   R-04  NOT AN ASSERTION, A MEASUREMENT: a school with ONE licence left and
- *         two students who finish at the same time. Printed as FLAG, because
- *         what should happen is the owner's decision (see the output).
+ *   R-04  one free licence, two admins allocating it at the same moment to two
+ *         students: exactly one allocation (it used to be a measurement of the
+ *         overdraw the allocation model removed, 2026-12-08)
  */
 import { build, Session } from "./fixtures.mjs";
 
@@ -116,40 +116,51 @@ const { orgs } = await build();
     codes.every((c) => c === 200), `200s=${codes.filter((c) => c === 200).length}/30 in ${ms} ms`);
 }
 
-// ---------------------------------------------------------------- R-04 (FLAG)
+// ---------------------------------------------------------------- R-05 / R-04
 {
+  // R-05: two allocated students of school B finish at the same moment. The
+  // school's used counter must equal its ledger (it drifted low before the
+  // school row was locked in consumeLicense).
   const B = orgs.B;
   const kids = B.students.slice(0, 2);
-  if (kids.length < 2) {
-    console.log("SKIP  R-04  needs two students in school B");
-  } else {
-    const [o] = await sql(`SELECT total_licenses, used_licenses FROM organizations WHERE id = $1`, [B.orgId]);
-    await sql(`UPDATE organizations SET total_licenses = $2 WHERE id = $1`, [B.orgId, o.used_licenses + 1]);
-    const riasec = () => { const r = {}; for (const t of ["R","I","A","S","E","C"]) for (let i = 1; i <= 5; i++) r[`${t}${i}`] = ((i + t.charCodeAt(0)) % 5) + 1; return r; };
-    const cvq = async () => { const items = (await (await fetch(`${BASE}/api/cvq/items`)).json()).items ?? []; const o = {}; items.forEach((it, i) => { o[it.id] = (i % 5) + 1; }); return o; };
-    const sessions = await Promise.all(kids.map(async (k, i) => { const s = new Session(`r4${i}`); await s.login(k.username, k.password); return s; }));
-    const made = await Promise.all(sessions.map(async (s) => s.post("/api/assessments", {
-      favoriteSubjects: ["Mathematics","Science","English"], interests: ["Technology","Healthcare","Business"],
-      countryId: "uae", curriculum: "MOE National", grade: "10", riasecResponses: riasec(), cvqResponses: await cvq() })));
-    const ids = made.map((m) => m.body?.id);
-    for (let i = 0; i < 2; i++) {
-      const s = sessions[i], id = ids[i];
-      if (!id) continue;
-      const gen = await s.post(`/api/assessments/${id}/quiz/generate`, {});
-      await s.post(`/api/assessments/${id}/quiz/submit`, { responses: (gen.body?.questions ?? []).map((q) => ({ questionId: q.id, answer: typeof q.options?.[0] === "string" ? q.options[0] : q.options?.[0]?.text })) });
-      await s.patch(`/api/assessments/${id}`, { interests: ["Technology","Healthcare","Business"], careerAspirations: ["Doctor"], visionAlignment: { healthcare: 5 }, currentStep: 6 });
-      await s.post("/api/cvq/submit", { assessmentId: id, responses: await cvq(), durationSeconds: 120 });
-    }
-    const gens = await Promise.all(sessions.map((s, i) => ids[i] ? s.post(`/api/recommendations/generate/${ids[i]}`, {}) : Promise.resolve({ status: 0 })));
-    const [after] = await sql(`SELECT total_licenses, used_licenses FROM organizations WHERE id = $1`, [B.orgId]);
-    const [ledger] = await sql(`SELECT COUNT(*)::int n FROM license_consumptions WHERE organization_id = $1 AND currency = 'paid'`, [B.orgId]);
-    rec("R-05", "two simultaneous charges: used_licenses equals the ledger",
-      gens.every((g) => g.status === 200) && after.used_licenses === ledger.n,
-      `reports=${gens.map((g) => g.status).join(",")} used_licenses=${after.used_licenses} ledger=${ledger.n}`);
-    console.log(`FLAG  R-04  one licence left, two students finish together: creates=${made.map((m) => m.status).join(",")} ` +
-      `reports=${gens.map((g) => g.status).join(",")} used ${o.used_licenses}->${after.used_licenses} of ${after.total_licenses}` +
-      (after.used_licenses > after.total_licenses ? "  <- OVERDRAWN: the pool is checked when an assessment STARTS, never when the report is charged" : ""));
+  const riasec = () => { const r = {}; for (const t of ["R","I","A","S","E","C"]) for (let i = 1; i <= 5; i++) r[`${t}${i}`] = ((i + t.charCodeAt(0)) % 5) + 1; return r; };
+  const cvq = async () => { const items = (await (await fetch(`${BASE}/api/cvq/items`)).json()).items ?? []; const o = {}; items.forEach((it, i) => { o[it.id] = (i % 5) + 1; }); return o; };
+  const sessions = await Promise.all(kids.map(async (k, i) => { const s = new Session(`r5${i}`); await s.login(k.username, k.password); return s; }));
+  const made = await Promise.all(sessions.map(async (s) => s.post("/api/assessments", {
+    favoriteSubjects: ["Mathematics","Science","English"], interests: ["Technology","Healthcare","Business"],
+    countryId: "uae", curriculum: "MOE National", grade: "10", riasecResponses: riasec(), cvqResponses: await cvq() })));
+  const ids = made.map((m) => m.body?.id);
+  for (let i = 0; i < 2; i++) {
+    const s = sessions[i], id = ids[i];
+    if (!id) continue;
+    const gen = await s.post(`/api/assessments/${id}/quiz/generate`, {});
+    await s.post(`/api/assessments/${id}/quiz/submit`, { responses: (gen.body?.questions ?? []).map((q) => ({ questionId: q.id, answer: typeof q.options?.[0] === "string" ? q.options[0] : q.options?.[0]?.text })) });
+    await s.patch(`/api/assessments/${id}`, { interests: ["Technology","Healthcare","Business"], careerAspirations: ["Doctor"], visionAlignment: { healthcare: 5 }, currentStep: 6 });
+    await s.post("/api/cvq/submit", { assessmentId: id, responses: await cvq(), durationSeconds: 120 });
   }
+  const gens = await Promise.all(sessions.map((s, i) => ids[i] ? s.post(`/api/recommendations/generate/${ids[i]}`, {}) : Promise.resolve({ status: 0 })));
+  const [after] = await sql(`SELECT total_licenses, used_licenses FROM organizations WHERE id = $1`, [B.orgId]);
+  const [ledger] = await sql(`SELECT COUNT(*)::int n FROM license_consumptions WHERE organization_id = $1 AND currency = 'paid'`, [B.orgId]);
+  rec("R-05", "two simultaneous charges: used_licenses equals the ledger",
+    gens.every((g) => g.status === 200) && after.used_licenses === ledger.n,
+    `creates=${made.map((m) => m.status).join(",")} reports=${gens.map((g) => g.status).join(",")} used_licenses=${after.used_licenses} ledger=${ledger.n}`);
+
+  // R-04: THE OVERDRAW, CLOSED BY ALLOCATION (owner, 2026-12-08). School A
+  // has ONE free licence and two admins allocate it to two different
+  // students at the same moment: exactly one may get it.
+  const A = orgs.A;
+  const [a0] = await sql(`SELECT admin_user_id FROM organizations WHERE id = $1`, [A.orgId]);
+  void a0;
+  await sql(`UPDATE organization_members SET licence_allocated_at = NULL WHERE organization_id = $1 AND role = 'student'`, [A.orgId]);
+  await sql(`UPDATE organizations o SET reward_credits = 0, total_licenses =
+      (SELECT COUNT(*) FROM license_consumptions c WHERE c.organization_id = o.id AND c.currency = 'paid') + 1 WHERE o.id = $1`, [A.orgId]);
+  const admins = await Promise.all([0, 1].map(async (i) => { const s = new Session(`r4admin${i}`); await s.login(A.adminUsername, A.adminPassword); await s.get("/api/auth/user"); return s; }));
+  const codes = await Promise.all(A.students.slice(0, 2).map((st, i) =>
+    admins[i].post(`/api/admin/organizations/${A.orgId}/members/licences`, { memberIds: [st.memberId], action: "allocate" }).then((r) => r.status)));
+  const [held] = await sql(`SELECT COUNT(*)::int n FROM organization_members WHERE organization_id = $1 AND role = 'student' AND licence_allocated_at IS NOT NULL`, [A.orgId]);
+  rec("R-04", "one free licence, two admins allocate at once: exactly one gets it",
+    held.n === 1 && codes.filter((c) => c === 200).length === 1 && codes.filter((c) => c === 409).length === 1,
+    `codes=${codes.join(",")} allocated=${held.n}`);
 }
 
 const failed = results.filter((r) => !r.pass).length;
