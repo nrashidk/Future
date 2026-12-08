@@ -35,14 +35,13 @@
     "@stripe/react-stripe-js": "^5.3.0",
     "@stripe/stripe-js": "^8.3.0",
     "@tanstack/react-query": "^5.60.5",
-    "@types/archiver": "^7.0.0",
     "@types/compression": "^1.8.1",
     "@types/cookie-parser": "^1.4.10",
     "@types/morgan": "^1.9.10",
     "@types/multer": "^2.0.0",
     "@types/passport-google-oauth20": "^2.0.17",
     "@types/zxcvbn": "^4.4.5",
-    "archiver": "^7.0.1",
+    "archiver": "^8.0.0",
     "bcryptjs": "^3.0.3",
     "class-variance-authority": "^0.7.1",
     "clsx": "^2.1.1",
@@ -92,6 +91,7 @@
     "@replit/vite-plugin-dev-banner": "^0.1.1",
     "@replit/vite-plugin-runtime-error-modal": "^0.0.3",
     "@tailwindcss/typography": "^0.5.15",
+    "@types/archiver": "^8.0.0",
     "@types/connect-pg-simple": "^7.0.3",
     "@types/express": "4.17.21",
     "@types/express-session": "^1.18.0",
@@ -106,13 +106,13 @@
     "drizzle-kit": "^0.31.10",
     "esbuild": "^0.25.0",
     "jscpd": "^4.0.5",
-    "knip": "^5.63.0",
+    "knip": "^5.88.1",
     "postcss": "^8.5.15",
     "tailwindcss": "^3.4.17",
     "tsx": "^4.20.6",
     "typescript": "5.6.3",
-    "vite": "^6.4.2",
-    "vitest": "^4.1.10"
+    "vite": "^6.4.6",
+    "vitest": "^4.1.12"
   },
   "optionalDependencies": {
     "bufferutil": "^4.0.8"
@@ -121,6 +121,12 @@
     "basic-ftp": "5.3.1",
     "esbuild": "^0.25.0",
     "uuid": "^11.0.0",
-    "proxy-addr": "2.0.8"
+    "proxy-addr": "2.0.8",
+    "readdir-glob": {
+      "minimatch": "^11.0.8"
+    },
+    "@tailwindcss/typography": {
+      "postcss-selector-parser": "^6.1.5"
+    }
   }
 }

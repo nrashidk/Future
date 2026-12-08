@@ -1837,9 +1837,9 @@ export function registerAdminRoutes(app: Express) {
 
       console.log(`Generating ${completedMembers.length} PDF reports for organization ${organization.name}...`);
 
-      // Import archiver for creating ZIP files
-      const archiver = (await import("archiver")).default;
-      const archive = archiver("zip", { zlib: { level: 9 } });
+      // archiver 8 has no default export; ZipArchive replaces archiver("zip").
+      const { ZipArchive } = await import("archiver");
+      const archive = new ZipArchive({ zlib: { level: 9 } });
 
       // Set response headers for ZIP download
       res.setHeader("Content-Type", "application/zip");
