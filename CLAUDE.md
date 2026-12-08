@@ -3108,8 +3108,16 @@ so a student with one assessment in progress got a link to a raw 404.
   `premium.purchasedLicenses`) because a key is an identifier, not text, and
   renaming one breaks every component that reads it. Database columns, API
   fields and code identifiers keep `license_*` for the same reason — a rename
-  there is a migration that changes nothing anyone sees. **The Arabic needed no
-  spelling work**: ترخيص and تقييم were already used consistently throughout.
+  there is a migration that changes nothing anyone sees. **ARABIC IS NOW رخصة / رخص,
+  NOT ترخيص / تراخيص (owner, 2026-12-08: "ترخيص غير صحيحة").** ترخيص reads as an
+  official permit (a trade licence); رخصة is a licence to use something. ~110
+  strings across the ar locales, the setup and invoice emails and the invoice
+  PDF. رخصة is FEMININE where ترخيص was masculine, so the singular phrases were
+  rewritten one by one for agreement ("رخصة أخرى", "لم تُخصَّص أي رخصة",
+  "رخصتين"); the broken plural needed no change. **Left alone on purpose:**
+  `legal.json` (one التراخيص; editing it changes the policy version consent is
+  recorded against -- for the lawyer's review) and the careers' "ترخيص مهني"
+  in `career-arabic-content.ts`, which is a licence to practise and correct.
   **LICENCE AND ASSESSMENT ARE NOT SYNONYMS and were deliberately NOT merged.**
   A licence is entitlement a school holds and buys; an assessment is what a
   student sits; one licence is spent when one assessment produces a report.

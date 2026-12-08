@@ -441,14 +441,14 @@ export function buildSchoolSetupHtmlEmail(args: {
 
   const receipt = `<table role="presentation" width="100%" style="border-collapse:collapse;margin:0 0 16px;">
       ${row(isAr ? "اسم المدرسة" : "School name", escapeHtml(organizationName))}
-      ${row(isAr ? "تراخيص الطلاب" : "Student licences", String(licenseCount))}
+      ${row(isAr ? "رخص الطلاب" : "Student licences", String(licenseCount))}
       ${amountLabel ? row(isAr ? "المبلغ المدفوع" : "Paid", escapeHtml(amountLabel)) : ""}
       ${row(isAr ? "اسم الدخول" : "Your sign-in name", escapeHtml(username))}
     </table>`;
 
   const body = isAr
     ? `<p style="margin:0 0 12px;">${greeting}</p>
-       <p style="margin:0 0 12px;">شكراً لشرائك. تم إنشاء <strong>${escapeHtml(organizationName)}</strong> وإضافة تراخيصك إليها. ${hasPw
+       <p style="margin:0 0 12px;">شكراً لشرائك. تم إنشاء <strong>${escapeHtml(organizationName)}</strong> وإضافة رخصك إليها. ${hasPw
          ? "يمكنك تسجيل الدخول بكلمة المرور التي ظهرت عند الدفع. إذا لم تحفظها، أو أردت اختيار كلمة مرور خاصة بك، فاستخدم الرابط أدناه لإكمال الإعداد."
          : "اختر كلمة مرور وأكمل عملية الإعداد."}</p>
        ${receipt}
@@ -491,10 +491,10 @@ function buildSchoolSetupTextEmail(args: {
       "",
       userName ? `مرحباً ${userName}،` : "مرحباً،",
       "",
-      `تم إنشاء ${organizationName} وإضافة تراخيصك إليها.`,
+      `تم إنشاء ${organizationName} وإضافة رخصك إليها.`,
       "",
       `اسم المدرسة: ${organizationName}`,
-      `تراخيص الطلاب: ${licenseCount}`,
+      `رخص الطلاب: ${licenseCount}`,
       ...(amountLabel ? [`المبلغ المدفوع: ${amountLabel}`] : []),
       `اسم الدخول: ${username}`,
       "",
@@ -929,7 +929,7 @@ export function buildInvoiceHtmlEmail(args: {
         لـ ${escapeHtml(args.organizationName)}.
       </p>
       <table role="presentation" style="width:100%;border-collapse:collapse;margin:0 0 18px;font-size:15px">
-        <tr><td style="padding:6px 0;color:#57534e">التراخيص</td><td style="padding:6px 0;text-align:left"><strong>${args.licenseCount}</strong></td></tr>
+        <tr><td style="padding:6px 0;color:#57534e">الرخص</td><td style="padding:6px 0;text-align:left"><strong>${args.licenseCount}</strong></td></tr>
         <tr><td style="padding:6px 0;color:#57534e">المبلغ</td><td style="padding:6px 0;text-align:left"><strong>${escapeHtml(args.amountLabel)}</strong></td></tr>
         ${args.dueLabel && !paid ? `<tr><td style="padding:6px 0;color:#57534e">تاريخ الاستحقاق</td><td style="padding:6px 0;text-align:left"><strong>${escapeHtml(args.dueLabel)}</strong></td></tr>` : ""}
       </table>
@@ -937,7 +937,7 @@ export function buildInvoiceHtmlEmail(args: {
         ${paid
           ? "تم سداد هذه الفاتورة، ولا يوجد مبلغ مستحق. المرفق لسجلاتكم."
           : `تفاصيل التحويل البنكي مذكورة في المرفق. يُرجى ذكر رقم الفاتورة كمرجع للتحويل،
-        وتُضاف التراخيص إلى حساب المدرسة فور استلام التحويل.`}
+        وتُضاف الرخص إلى حساب المدرسة فور استلام التحويل.`}
       </p>`
     : `
       <p style="margin:0 0 16px;font-size:16px;line-height:1.7">
@@ -981,7 +981,7 @@ export function buildInvoiceTextEmail(args: {
     ? [
       `فاتورة ${args.invoiceNumber} — ${args.organizationName}`,
       ``,
-      `التراخيص: ${args.licenseCount}`,
+      `الرخص: ${args.licenseCount}`,
       `المبلغ: ${args.amountLabel}`,
       ...(args.dueLabel && !paid ? [`تاريخ الاستحقاق: ${args.dueLabel}`] : []),
       ``,
