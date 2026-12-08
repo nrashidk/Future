@@ -151,6 +151,11 @@ await schoolStu.login(me.username, me.password);
   // (repeat-grade.mjs), which is what made the mislabel visible.
   const moved = await A.session.patch(`/api/admin/organizations/${A.orgId}/members/${me.memberId}`, { grade: "11" });
   if (moved.status >= 400) console.log(`  (L-03 setup: moving the student up failed: HTTP ${moved.status} ${JSON.stringify(moved.body).slice(0, 100)})`);
+  // AND ALLOCATES A LICENCE FOR THE NEW YEAR (migration 050): the first
+  // one was used by the grade-10 report. A second year is the school's
+  // allocation, as everything a school student spends is.
+  const alloc = await A.session.post(`/api/admin/organizations/${A.orgId}/members/licences`, { memberIds: [me.memberId], action: "allocate" });
+  if (alloc.status >= 400) console.log(`  (L-03 setup: allocating failed: HTTP ${alloc.status} ${JSON.stringify(alloc.body).slice(0, 100)})`);
   const r = await completeAssessment(schoolStu, { grade: "11", seed: 2, name: "Student A1" });
   const spent = await ledgerCount(`student_user_id = $1`, [me.userId]);
   rec("L-03", "a school student can sit a SECOND year (was impossible)",
@@ -181,13 +186,17 @@ await schoolStu.login(me.username, me.password);
   const spent = await ledgerCount(`organization_id = $1`, [A.orgId]);
   await sql(`UPDATE organizations SET total_licenses = $1 WHERE id = $2`, [spent, A.orgId]);
 
+  // Since licence allocation (2026-12-08) an exhausted school cannot
+  // ALLOCATE, and the student, holding none, cannot start.
+  await A.session.patch(`/api/admin/organizations/${A.orgId}/members/${me.memberId}`, { grade: "12" });
+  const alloc = await A.session.post(`/api/admin/organizations/${A.orgId}/members/licences`, { memberIds: [me.memberId], action: "allocate" });
   const r = await schoolStu.post("/api/assessments", {
     favoriteSubjects: ["Mathematics", "Physics", "English"],
     interests: ["Technology"], countryId: COUNTRY, curriculum: CURRICULUM, grade: "12",
   });
-  rec("L-05", "an exhausted school pool refuses a new assessment",
-    r.status === 403 && r.body?.code === "NO_LICENCES_AVAILABLE",
-    `HTTP ${r.status} ${r.body?.code ?? JSON.stringify(r.body).slice(0, 60)}`);
+  rec("L-05", "an exhausted school cannot allocate, and the student cannot start",
+    alloc.status === 409 && alloc.body?.code === "NOT_ENOUGH_LICENCES" && r.status === 403 && r.body?.code === "NO_LICENCE_ALLOCATED",
+    `allocate=${alloc.status} ${alloc.body?.code ?? ""} create=${r.status} ${r.body?.code ?? JSON.stringify(r.body).slice(0, 60)}`);
 
   await sql(`UPDATE organizations SET total_licenses = 50 WHERE id = $1`, [A.orgId]);
 }
