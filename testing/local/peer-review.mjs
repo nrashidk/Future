@@ -375,8 +375,12 @@ let submissionId = null;
    * the guard you are testing actually guards" trap.
    */
   const OTHER = `peerland${tag}`;
+  // The code is LETTERS ONLY: `tag` is base36, so its first character is a
+  // digit about one run in four, and a code like "P5" is refused by the route
+  // (2-3 uppercase letters) before any case here is reached.
   const mk = await sa.post("/api/admin/countries", {
-    id: OTHER, name: `Peerland ${tag}`, code: `P${tag.slice(0, 1).toUpperCase()}`,
+    id: OTHER, name: `Peerland ${tag}`,
+    code: `P${String.fromCharCode(65 + (parseInt(tag, 36) % 26))}`,
     autoPopulate: false,
   });
   await sa.put(`/api/admin/countries/${OTHER}`, { curricula: ["MOE National"] });
