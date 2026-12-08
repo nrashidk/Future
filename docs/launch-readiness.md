@@ -18,7 +18,7 @@ Status: ⏳ open · ✅ done · 🔍 in progress. Owner = who has to act.
 
 | # | Item | Owner | Status |
 |---|---|---|---|
-| 7 | Two-factor sign-in for superadmin (and school admins); a second, break-glass superadmin account. Password-only today (HIGH for minors' data). Touches `server/auth.ts` — needs Nasser's go-ahead | Claude, after approval | ⏳ |
+| 7 | Two-factor sign-in for superadmin (and school admins); a second, break-glass superadmin account. Password-only today (HIGH for minors' data). Touches `server/auth.ts` — needs Nasser's go-ahead | Claude, after approval | ⏸ Deferred by Nasser 2026-12-08 ("keep it for later"). Proposed: superadmin + school admins, authenticator app, recovery codes, second unused superadmin; students and individuals exempt. Do before the first real school |
 | 8 | Concurrency never tested (harness is single-connection) | Claude | ✅ 2026-11-25: real Postgres 16 in the harness (`testing/local/realpg.sh races`). Held: 6 simultaneous deliveries of one group purchase make 1 account, 1 school, 1 setup link; 8 simultaneous top-up deliveries add licences once; 30 sign-ins at once from one address all succeed (2.5 s). **Found and fixed:** two students finishing at once left the school's used-licence counter one short (drifts low, hands out licences). See 18 |
 
 ## Checks Claude runs (no input needed)
