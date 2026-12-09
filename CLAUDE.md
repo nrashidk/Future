@@ -1711,8 +1711,8 @@ so a student with one assessment in progress got a link to a raw 404.
   Admin, Analytics, Schools, Superadmin, Assessment) uses it; on
   `/assessment` a student's logo stays put and scrolls up. The form now
   carries the site footer, links in a new tab. Driven in a browser against
-  the harness as all three roles. The legal pages' "Back to home" still go
-  to `/`. The home page's in-progress card stays for anyone who opens `/`.
+  the harness as all three roles. The legal pages' "Back to home" go to
+  `/` for everyone, BY DECISION (owner, 2026-12-09: "All goes to Homepage"). The home page's in-progress card stays for anyone who opens `/`.
 - **(SUPERSEDED 2026-11-25) SIGN-IN LANDED ON THE HOME PAGE (owner, 2026-11-20).** It used to
   send a student or individual straight into `/assessment` (step 1 for an
   individual with nothing in progress). `StudentLogin.tsx` now goes to `/`
