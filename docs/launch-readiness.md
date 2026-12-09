@@ -29,7 +29,7 @@ Status: ⏳ open · ✅ done · 🔍 in progress. Owner = who has to act.
 | 10 | Inventory every API route against its guard and whether any test covers it | ✅ 2026-11-24: 212 routes; every staff route has a role check; ~30 superadmin routes are guarded but exercised by no test (guard verified by reading) |
 | 11 | Independent security review by a separate agent | ✅ 2026-11-24: 4 real holes (1 CRITICAL, 3 HIGH), all fixed and tested — see results log |
 | 12 | Every harness suite on a fresh database, one at a time | ✅ 2026-11-24: 72/72 suites pass |
-| 13 | Data-subject request (export / deletion) end to end on the live site | ⏳ waiting on Nasser: needs a signed-in test account to export and then delete (e.g. a new free account) |
+| 13 | Data-subject request (export / deletion) end to end on the live site | ✅ 2026-12-09, build `589e323`: a new free account (child profile, consent, confirmation request; summary 4 records, erasure not blocked) exported 200, 2.4 KB JSON, no password hash; the owner deleted it from Profile with its password; its session then answered 401, and as superadmin the Users list (19 rows, ids and dates readable) held no row with its id and none created that day |
 
 ## Found by the checks
 
