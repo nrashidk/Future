@@ -35,7 +35,7 @@ Status: ⏳ open · ✅ done · 🔍 in progress. Owner = who has to act.
 
 | # | Item | Owner | Status |
 |---|---|---|---|
-| 15 | DMARC for futurepath.ae is `p=none` (monitor only): anyone can send mail that claims to be from futurepath.ae and it is not rejected. Change the `_dmarc` record to `p=quarantine` once reports show only Resend sending | Nasser (DNS) | ✅ 2026-12-09: changed to `v=DMARC1; p=quarantine;` in e& Domains (nic.ae) DNS Manager, TXT type confirmed before saving; nothing else touched. Checked first: MX is ImprovMX (receive-only forwarding), only Resend signs mail (resend._domainkey), no root SPF, no Google/Microsoft/Zoho DKIM. Registrar says 3-8 h to propagate; confirm with a password-reset email landing in the inbox |
+| 15 | DMARC for futurepath.ae is `p=none` (monitor only): anyone can send mail that claims to be from futurepath.ae and it is not rejected. Change the `_dmarc` record to `p=quarantine` once reports show only Resend sending | Nasser (DNS) | ✅ 2026-12-09: changed to `v=DMARC1; p=quarantine;` in e& Domains (nic.ae) DNS Manager, TXT type confirmed before saving; nothing else touched. Checked first: MX is ImprovMX (receive-only forwarding), only Resend signs mail (resend._domainkey), no root SPF, no Google/Microsoft/Zoho DKIM. Google DNS showed it live within minutes. **Confirmed 2026-12-09:** a password-reset email sent at 09:09 (after the change) reached the owner's Gmail inbox, in Arabic, from Future Path |
 | 16 | The public landing page lists every school's name with no opt-in. Customers' names need their consent | Nasser (decision) | ⏳ |
 | 17 | `/health` showed `stale: true` on 2026-11-25: the free instance slept and the 72-hour deletions did not run. Fixed by items 3 and 4 | Nasser | ⏳ |
 
