@@ -1,7 +1,7 @@
 {
   "appName": "Future Path",
   "backHome": "Back to Home",
-  "lastUpdated": "Last updated: 13 November 2026",
+  "lastUpdated": "Last updated: 10 December 2026",
   "privacy": {
     "pageTitle": "Privacy Policy",
     "title": "Privacy Policy",
@@ -48,7 +48,11 @@
     "s6Title": "6. Suspension or Termination",
     "s6Body": "Future Path reserves the right to suspend or terminate access for violations of these terms or misuse of the system.",
     "s7Title": "7. Governing Law",
-    "s7Body": "These Terms are governed by the laws of the United Arab Emirates."
+    "s7Body": "These Terms are governed by the laws of the United Arab Emirates.",
+    "s8Title": "8. Payments and Refunds",
+    "s8Body": "All licence purchases are final and non-refundable, whether or not the licences have been used, except where the laws of the United Arab Emirates require otherwise.",
+    "s9Title": "9. Operator and Contact",
+    "s9Body": "Future Path is operated by Agentix Software Development, a sole establishment licensed in the United Arab Emirates. Contact: support@futurepath.ae."
   },
   "disclaimer": {
     "pageTitle": "Disclaimer",

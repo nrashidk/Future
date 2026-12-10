@@ -62,6 +62,16 @@ export default function TermsOfUse() {
             <h2 className="text-2xl font-bold">{t("terms.s7Title")}</h2>
             <p className="text-muted-foreground font-body">{t("terms.s7Body")}</p>
           </section>
+
+          <section className="space-y-4">
+            <h2 className="text-2xl font-bold">{t("terms.s8Title")}</h2>
+            <p className="text-muted-foreground font-body">{t("terms.s8Body")}</p>
+          </section>
+
+          <section className="space-y-4">
+            <h2 className="text-2xl font-bold">{t("terms.s9Title")}</h2>
+            <p className="text-muted-foreground font-body">{t("terms.s9Body")}</p>
+          </section>
         </div>
       </div>
     </PageLayout>
